@@ -2,8 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use russh::keys::ssh_key::PublicKey;
-use russh::server::{Auth, ChannelOpenHandle, Msg, Server as RusshServer, Session};
+use russh::server::{
+    Auth, ChannelOpenHandle, Msg, PublicKeyOffer, Server as RusshServer, Session, VerifiedPublicKey,
+};
 use russh::{Channel, ChannelReadHalf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -89,9 +90,10 @@ impl russh::server::Handler for SshHandler {
     async fn auth_publickey_offered(
         &mut self,
         _user: &str,
-        public_key: &PublicKey,
+        offer: PublicKeyOffer<'_>,
     ) -> Result<Auth, Self::Error> {
-        let fingerprint = public_key
+        let fingerprint = offer
+            .public_key
             .fingerprint(russh::keys::ssh_key::HashAlg::Sha256)
             .to_string();
 
@@ -120,9 +122,10 @@ impl russh::server::Handler for SshHandler {
     async fn auth_publickey(
         &mut self,
         _user: &str,
-        public_key: &PublicKey,
+        verified: VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
-        let fingerprint = public_key
+        let fingerprint = verified
+            .public_key
             .fingerprint(russh::keys::ssh_key::HashAlg::Sha256)
             .to_string();
 

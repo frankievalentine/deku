@@ -20,8 +20,8 @@ thiserror = "2"
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 reqwest = { version = "0.13", features = ["json", "stream", "multipart"] }
-bollard = "0.21"
-russh = "0.63"
+bollard = "0.22"
+russh = "0.66"
 cliclack = "0.5"
 handlebars = "6"
 config = "0.15"
@@ -36,7 +36,7 @@ percent-encoding = "2"
 argon2 = "0.6"
 rand = "0.10"
 pwhash = "1"
-utoipa = { version = "5", features = ["axum_extras"] }
+utoipa = { version = "6", features = ["axum_extras"] }
 
 [workspace.package]
 rust-version = "1.94.0"

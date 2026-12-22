@@ -1041,6 +1041,7 @@ impl DockerRuntime for RealDockerRuntime {
         self.docker
             .stop_container(id, Some(options))
             .await
+            .map(|_| ())
             .map_err(|error| anyhow!("{error}"))
     }
 
