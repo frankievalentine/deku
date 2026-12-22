@@ -5,8 +5,9 @@ use bollard::models::{
     HostConfig, Mount, MountType, PortBinding, PortMap, RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
-    CreateContainerOptionsBuilder, CreateImageOptionsBuilder, LogsOptionsBuilder,
-    RemoveContainerOptionsBuilder, StopContainerOptionsBuilder, TagImageOptionsBuilder,
+    CreateContainerOptionsBuilder, CreateImageOptionsBuilder, InspectImageOptions,
+    LogsOptionsBuilder, RemoveContainerOptionsBuilder, StopContainerOptionsBuilder,
+    TagImageOptionsBuilder,
 };
 use bollard::Docker;
 use bytes::Bytes;
@@ -226,7 +227,10 @@ pub async fn pull_image(
 
 /// Return true when an image reference already exists in the local Docker daemon.
 pub async fn image_exists(docker: &Docker, reference: &str) -> bool {
-    docker.inspect_image(reference).await.is_ok()
+    docker
+        .inspect_image(reference, None::<InspectImageOptions>)
+        .await
+        .is_ok()
 }
 
 /// Collect up to `tail` log lines from a container.

@@ -4,7 +4,7 @@ use std::path::Path;
 use async_trait::async_trait;
 use bollard::query_parameters::{
     BuildImageOptionsBuilder, CreateContainerOptionsBuilder, DownloadFromContainerOptionsBuilder,
-    RemoveContainerOptionsBuilder,
+    InspectImageOptions, RemoveContainerOptionsBuilder,
 };
 use bollard::Docker;
 use deku_core::error::{DekuError, Result};
@@ -226,7 +226,10 @@ pub fn compose_web(source: &Path) -> Result<ComposeWeb> {
 }
 
 pub(crate) async fn get_exposed_ports(docker: &Docker, image_tag: &str) -> Vec<u16> {
-    let Ok(info) = docker.inspect_image(image_tag).await else {
+    let Ok(info) = docker
+        .inspect_image(image_tag, None::<InspectImageOptions>)
+        .await
+    else {
         return vec![];
     };
 
