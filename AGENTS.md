@@ -20,7 +20,7 @@ Do not read this file as permission for broad unattended platform administration
 2. Inspect or create the target app.
 3. Set the config vars the app needs.
 4. Deploy with `deku deploy run <app> --path <dir>` or `--image <ref>`.
-5. Read the deploy output to the end. A failed deploy names the failing step, and the previous version keeps serving.
+5. Read the deploy output to the end. A failed deploy names the failing step and exits `1`, and the previous version keeps serving.
 6. Verify before moving on: `deku deploy list <app>`, `deku logs <app> -n 100`, `deku doctor`.
 7. Stop when the app reports `deployed` and the newest deployment reports `live`.
 

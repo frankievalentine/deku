@@ -1425,6 +1425,7 @@ async fn run_release_phase(
 
     let body = ContainerCreateBody {
         image: Some(image_tag.to_string()),
+        entrypoint: container::command_entrypoint(docker, image_tag).await?,
         cmd: Some(vec![
             "sh".to_string(),
             "-c".to_string(),
@@ -1509,28 +1510,16 @@ async fn run_release_phase(
 
 // ── Rollback ──────────────────────────────────────────────────────────────────
 
-/// Roll back an app to its previous live deployment.
-#[allow(clippy::too_many_arguments)]
-pub async fn rollback(
+/// The deployment a rollback returns to, or why there is none.
+///
+/// The API calls this before it answers, so an impossible rollback fails the request instead of
+/// the background job.
+pub async fn resolve_rollback_target(
     pool: &SqlitePool,
-    docker: &DockerClient,
-    events: &EventSender,
-    logs: &std::sync::Arc<crate::logs::LogBus>,
-    cfg: &DekuConfig,
     app_id: &str,
-    app_name: &str,
-    environment_id: Option<&str>,
+    environment: &queries::Environment,
     to_deployment_id: Option<&str>,
-    trigger: DeployTrigger,
-) -> anyhow::Result<()> {
-    // A rollback happens inside one environment: the one named, or production.
-    // Scoping the lookups keeps a preview deployment out of a production
-    // rollback and the other way round.
-    let environment = match environment_id {
-        Some(id) => queries::get_environment_by_id(pool, id).await?,
-        None => queries::ensure_production_environment(pool, app_id).await?,
-    };
-
+) -> anyhow::Result<deku_core::types::Deployment> {
     let current = queries::get_latest_deployment_in_environment(pool, app_id, &environment.id)
         .await?
         .ok_or_else(|| {
@@ -1554,15 +1543,47 @@ pub async fn rollback(
         }
         target
     } else {
-        queries::get_previous_deployment_in_environment(pool, app_id, &environment.id, &current.id)
+        queries::get_rollback_target(pool, app_id, &environment.id, &current)
             .await?
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "no previous deployment in '{}' to roll back to",
+                    "no earlier release in '{}' to roll back to",
                     environment.slug
                 )
             })?
     };
+    if target.image_tag.is_none() {
+        anyhow::bail!(
+            "deployment {} never built an image, so there is nothing to roll back to",
+            &target.id[..8.min(target.id.len())]
+        );
+    }
+    Ok(target)
+}
+
+/// Roll back an app to its previous release, or to the deployment named.
+#[allow(clippy::too_many_arguments)]
+pub async fn rollback(
+    pool: &SqlitePool,
+    docker: &DockerClient,
+    events: &EventSender,
+    logs: &std::sync::Arc<crate::logs::LogBus>,
+    cfg: &DekuConfig,
+    app_id: &str,
+    app_name: &str,
+    environment_id: Option<&str>,
+    to_deployment_id: Option<&str>,
+    trigger: DeployTrigger,
+) -> anyhow::Result<()> {
+    // A rollback happens inside one environment: the one named, or production.
+    // Scoping the lookups keeps a preview deployment out of a production
+    // rollback and the other way round.
+    let environment = match environment_id {
+        Some(id) => queries::get_environment_by_id(pool, id).await?,
+        None => queries::ensure_production_environment(pool, app_id).await?,
+    };
+
+    let target = resolve_rollback_target(pool, app_id, &environment, to_deployment_id).await?;
 
     let image_tag = target
         .image_tag
@@ -1589,14 +1610,7 @@ pub async fn rollback(
 
     run_deploy(pool, docker, events, logs, cfg, req).await?;
 
-    // Mark the previous current deployment as rolled_back
-    queries::update_deployment(
-        pool,
-        &current.id,
-        DeployStatus::RolledBack,
-        current.image_tag.as_deref(),
-    )
-    .await?;
+    queries::mark_rolled_back_since(pool, app_id, &environment.id, &target.id).await?;
 
     Ok(())
 }
@@ -1919,12 +1933,14 @@ mod tests {
         .expect("app should create");
 
         // Built from source with a worker and a port only deku.toml knows, so the rollback has to
-        // restore more than the image: it must start the worker and check the right port.
+        // restore more than the image: it must start the worker and check the right port. The
+        // entrypoint is the one Railpack images have, which must not swallow Procfile commands.
         let source = tempfile::tempdir().expect("source dir");
         std::fs::write(
             source.path().join("Dockerfile"),
             "FROM nginx:alpine\nCOPY Procfile /app/Procfile\n\
-             COPY site.conf /etc/nginx/conf.d/default.conf\n",
+             COPY site.conf /etc/nginx/conf.d/default.conf\n\
+             ENTRYPOINT [\"/bin/sh\", \"-c\"]\n",
         )
         .expect("Dockerfile");
         std::fs::write(

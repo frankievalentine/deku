@@ -1,5 +1,5 @@
 use crate::client::DekuClient;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use clap::{Args, Subcommand};
 
 #[derive(Debug, Args)]
@@ -253,7 +253,13 @@ fn build_archive(source_dir: &std::path::Path) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
+/// Print a deploy's events until it ends. Anything but a live deploy is an error, so the command
+/// exits non-zero and a script or CI job stops there.
 async fn stream_deploy_logs(client: &DekuClient, app: &str, since: &str) -> Result<()> {
+    let unfinished = format!(
+        "could not follow the deploy to its end; check `deku deploy list {app}` for the result"
+    );
+    let mut live = None;
     client
         .stream_sse(
             &format!("/api/apps/{app}/events/stream?since={since}"),
@@ -282,6 +288,7 @@ async fn stream_deploy_logs(client: &DekuClient, app: &str, since: &str) -> Resu
                         // `deploy.rollback` is mid-deploy: the terminal outcome and
                         // the reason arrive in the following `deploy.failed` event.
                         if matches!(etype, "deploy.live" | "deploy.failed") {
+                            live = Some(etype == "deploy.live");
                             return false;
                         }
                     }
@@ -290,4 +297,11 @@ async fn stream_deploy_logs(client: &DekuClient, app: &str, since: &str) -> Resu
             },
         )
         .await
+        .context(unfinished.clone())?;
+
+    match live {
+        Some(true) => Ok(()),
+        Some(false) => Err(anyhow!("the deploy of '{app}' failed")),
+        None => Err(anyhow!(unfinished)),
+    }
 }

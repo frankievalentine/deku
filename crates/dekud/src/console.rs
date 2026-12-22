@@ -55,6 +55,7 @@ pub async fn run_once(
     let body = ContainerCreateBody {
         image: Some(image.to_string()),
         env: Some(env.to_vec()),
+        entrypoint: crate::container::command_entrypoint(docker, image).await?,
         cmd: Some(command.to_vec()),
         labels: Some(HashMap::from([(
             "deku.managed".to_string(),

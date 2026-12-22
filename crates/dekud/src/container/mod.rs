@@ -97,6 +97,34 @@ fn process_env(app_env: &[String]) -> Vec<String> {
     env
 }
 
+/// The entrypoint a container needs for its command to run as given.
+///
+/// Railpack images start through `/bin/bash -c`, which takes the next argument as the whole script
+/// and the rest as its positional parameters. `sh -c <command>` would then run a bare `sh`, which
+/// does nothing and exits 0. Such an entrypoint is reset. Any other one is kept, because an image
+/// may prepare its environment there.
+pub async fn command_entrypoint(
+    docker: &Docker,
+    image: &str,
+) -> Result<Option<Vec<String>>, bollard::errors::Error> {
+    let info = docker
+        .inspect_image(image, None::<InspectImageOptions>)
+        .await?;
+    let entrypoint = info.config.and_then(|config| config.entrypoint);
+    // Docker reads a single empty string as "no entrypoint".
+    Ok(is_bare_shell(entrypoint.as_deref().unwrap_or_default()).then(|| vec![String::new()]))
+}
+
+fn is_bare_shell(entrypoint: &[String]) -> bool {
+    match entrypoint {
+        [shell, flag] => {
+            let name = shell.rsplit('/').next().unwrap_or(shell);
+            matches!(name, "sh" | "bash" | "ash" | "dash") && matches!(flag.as_str(), "-c" | "-lc")
+        }
+        _ => false,
+    }
+}
+
 /// Create and start a container. Returns the container ID.
 pub async fn start_container(docker: &Docker, spec: &ContainerSpec<'_>) -> anyhow::Result<String> {
     let port_bindings: PortMap = spec
@@ -145,10 +173,16 @@ pub async fn start_container(docker: &Docker, spec: &ContainerSpec<'_>) -> anyho
         ..Default::default()
     };
 
+    let entrypoint = match spec.cmd {
+        Some(_) => command_entrypoint(docker, spec.image).await?,
+        None => None,
+    };
+
     let config = bollard::models::ContainerCreateBody {
         image: Some(spec.image.to_string()),
         env: Some(process_env(&spec.env)),
         host_config: Some(host_config),
+        entrypoint,
         cmd: spec.cmd.clone(),
         labels: Some(HashMap::from([(
             "deku.managed".to_string(),
@@ -355,6 +389,23 @@ mod tests {
         assert!(!is_port_conflict(&anyhow::anyhow!(
             "No such image: app:latest"
         )));
+    }
+
+    #[test]
+    fn only_a_bare_shell_entrypoint_is_reset() {
+        let entrypoint =
+            |parts: &[&str]| -> Vec<String> { parts.iter().map(|part| part.to_string()).collect() };
+        assert!(super::is_bare_shell(&entrypoint(&["/bin/bash", "-c"])));
+        assert!(super::is_bare_shell(&entrypoint(&["sh", "-c"])));
+        assert!(!super::is_bare_shell(&entrypoint(&[])));
+        assert!(!super::is_bare_shell(&entrypoint(&[
+            "/docker-entrypoint.sh"
+        ])));
+        assert!(!super::is_bare_shell(&entrypoint(&[
+            "sh",
+            "-c",
+            "exec \"$@\""
+        ])));
     }
 
     #[tokio::test]
