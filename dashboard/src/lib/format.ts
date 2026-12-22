@@ -42,6 +42,12 @@ export function duration(ms: number): string {
   return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
+export function bytes(count: number): string {
+  const megabytes = count / 1_048_576;
+  if (megabytes < 10) return `${megabytes.toFixed(1)} MB`;
+  return megabytes < 1024 ? `${Math.round(megabytes)} MB` : `${(megabytes / 1024).toFixed(1)} GB`;
+}
+
 export function deployDuration(deployment: Deployment, now = Date.now()): string {
   // The daemon moves a deploy's finish time when it is rolled back, so go by when it went live.
   const wentLive = deployment.steps.live?.started_at;

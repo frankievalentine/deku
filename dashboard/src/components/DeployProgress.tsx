@@ -50,6 +50,14 @@ function stepDuration(deployment: Deployment, step: DeployStep, now: number): st
   return duration(end - new Date(timing.started_at).getTime());
 }
 
+/** How long each finished step took, such as "Build 12s · Health check 5s". */
+export function stepSummary(deployment: Deployment): string {
+  return STEPS.flatMap((step) => {
+    if (step.id === 'live' || !deployment.steps[step.id]?.finished_at) return [];
+    return [`${step.label} ${stepDuration(deployment, step.id, 0)}`];
+  }).join(' · ');
+}
+
 const SEGMENT: Record<StepState, string> = {
   done: 'bg-ok',
   running: 'bg-busy',

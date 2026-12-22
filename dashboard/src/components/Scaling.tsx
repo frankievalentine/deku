@@ -77,7 +77,7 @@ export function ReplicaStepper({ process, scaling }: { process: ProcessRecord; s
   // Without a web replica nothing answers requests, so taking an app down is left to the CLI.
   const least = type === 'web' ? 1 : 0;
   const button =
-    'inline-flex size-8 items-center justify-center text-ink-2 hover:bg-sunk disabled:opacity-40 pointer-coarse:size-10';
+    'inline-flex h-[calc(2rem-2px)] w-8 items-center justify-center text-ink-2 hover:bg-sunk disabled:opacity-40 pointer-coarse:h-[calc(2.5rem-2px)] pointer-coarse:w-10';
   return (
     <fieldset className="rounded-ui inline-flex shrink-0 items-center border border-line-2 bg-surface">
       <legend className="sr-only">{type} replicas</legend>

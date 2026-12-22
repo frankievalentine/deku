@@ -120,7 +120,7 @@ function CreateService({ onDone }: { onDone: () => void }) {
           placeholder="shop-db"
         />
       </Field>
-      <div className="flex gap-2 sm:mt-6">
+      <div className="flex gap-2 sm:beside-field">
         <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending}>
           {create.isPending ? 'Creating…' : 'Create service'}
         </Button>
@@ -326,7 +326,7 @@ function LinkedApps({ service }: { service: ManagedService }) {
               ))}
             </Select>
           </Field>
-          <Button type="submit" className="mt-6" disabled={link.isPending}>
+          <Button type="submit" className="beside-field" disabled={link.isPending}>
             Link
           </Button>
         </form>
@@ -415,13 +415,13 @@ function Backups({ service }: { service: ManagedService }) {
             ))}
           </Select>
         </Field>
-        <Button type="submit" className="mt-6" disabled={schedule.isPending}>
+        <Button type="submit" className="beside-field" disabled={schedule.isPending}>
           {service.backup_schedule ? 'Update schedule' : 'Turn on automatic backups'}
         </Button>
         {service.backup_schedule ? (
           <ConfirmButton
             size="md"
-            className="mt-6"
+            className="beside-field"
             label="Turn off"
             confirmLabel="Stop automatic backups"
             onConfirm={() => schedule.mutate(null)}

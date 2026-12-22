@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useState } from 'react';
 import { client } from '../api/client';
-import { DeployProgress, STEPS, stepState } from '../components/DeployProgress';
+import { DeployProgress, STEPS, stepState, stepSummary } from '../components/DeployProgress';
 import { Button, Cli, DeployState, Empty, Field, Input, LoadError } from '../components/ui';
 import { useAction, useDeployActions } from '../lib/actions';
 import { absolute, deployDuration, isInProgress, relative, shortSha, useNow } from '../lib/format';
@@ -14,6 +14,7 @@ const TRIGGER: Record<NonNullable<Deployment['trigger']>, string> = {
   git: 'git push',
   token: 'Deploy token',
   dashboard: 'Dashboard',
+  api: 'API',
 };
 
 const FAILED_AT: Record<string, string> = {
@@ -152,13 +153,16 @@ export function AppDeploys() {
 
 function StepTicks({ deployment }: { deployment: Deployment }) {
   return (
-    <span className="flex max-w-[180px] gap-[3px]" role="img" aria-label="Deploy steps">
+    <span
+      className="flex max-w-[180px] gap-[3px]"
+      role="img"
+      aria-label={stepSummary(deployment) || 'Deploy steps'}
+      title={stepSummary(deployment) || undefined}
+    >
       {STEPS.map((step) => {
         const state = stepState(deployment, step.id);
         const color = state === 'failed' ? 'bg-bad' : state === 'done' ? 'bg-ink-3/50' : 'bg-line';
-        return (
-          <span key={step.id} title={step.label} className={`h-1 flex-1 rounded-full ${color}`} />
-        );
+        return <span key={step.id} className={`h-1 flex-1 rounded-full ${color}`} />;
       })}
     </span>
   );

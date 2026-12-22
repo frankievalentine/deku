@@ -49,7 +49,16 @@ export function HostPage() {
               <>
                 Deku {h.version}
                 {h.update_available && h.latest_version ? (
-                  <span className="text-accent-ink"> · {h.latest_version} is available</span>
+                  <>
+                    {' · '}
+                    <Link
+                      to="/settings"
+                      hash="version"
+                      className="text-accent-ink underline underline-offset-[3px]"
+                    >
+                      Update to {h.latest_version}
+                    </Link>
+                  </>
                 ) : null}
               </>
             ) : (
@@ -337,7 +346,7 @@ function Networks() {
             placeholder="payments-net"
           />
         </Field>
-        <Button type="submit" className="mt-6" disabled={!name.trim() || create.isPending}>
+        <Button type="submit" className="beside-field" disabled={!name.trim() || create.isPending}>
           Create
         </Button>
       </form>

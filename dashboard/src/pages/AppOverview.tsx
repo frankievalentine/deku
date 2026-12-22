@@ -3,19 +3,29 @@ import { Link, useParams } from '@tanstack/react-router';
 import { ArrowRight, Lock, LockOpen } from 'lucide-react';
 import { useState } from 'react';
 import { client } from '../api/client';
+import { stepSummary } from '../components/DeployProgress';
 import { LogView } from '../components/LogView';
 import { ReplicaStepper, ScalingChanges, useScaling } from '../components/Scaling';
 import { Button, Cli, DeployState, Dot, Empty, Field, Input, Section } from '../components/ui';
 import { useAction, useDeployActions } from '../lib/actions';
-import { absolute, deployDuration, inEnvironment, relative, shortSha, useNow } from '../lib/format';
+import {
+  absolute,
+  bytes,
+  deployDuration,
+  inEnvironment,
+  relative,
+  shortSha,
+  useNow,
+} from '../lib/format';
 import { q, useLogStream } from '../lib/queries';
-import type { ProcessRecord } from '../lib/types';
+import type { ContainerUsage, ProcessRecord } from '../lib/types';
 
 const TRIGGER: Record<string, string> = {
   cli: 'from the CLI',
   git: 'from git push',
   token: 'by a deploy token',
   dashboard: 'from the dashboard',
+  api: 'through the API',
 };
 
 const FAILED_AT: Record<string, string> = {
@@ -105,7 +115,10 @@ export function AppOverview() {
               <Fact label="Took">{deployDuration(current)}</Fact>
               <div className="col-span-full text-[12.5px] text-ink-3">
                 Deployed{current.trigger ? ` ${TRIGGER[current.trigger]}` : ''} as{' '}
-                <span className="font-mono text-ink-2">{current.image_tag}</span>
+                <span className="font-mono break-all text-ink-2">{current.image_tag}</span>
+                {stepSummary(current) ? (
+                  <span className="mt-0.5 block">{stepSummary(current)}</span>
+                ) : null}
               </div>
             </dl>
           ) : (
@@ -136,7 +149,12 @@ export function AppOverview() {
             </>
           }
         >
-          <ProcessList key={app} app={app} processes={detail.data?.processes ?? []} />
+          <ProcessList
+            key={app}
+            app={app}
+            processes={detail.data?.processes ?? []}
+            release={current?.id}
+          />
           {check.data ? (
             <ul className="rounded-ui mt-2 flex flex-col gap-1 bg-sunk px-3 py-2 font-mono text-[12px]">
               {check.data.map((result) => (
@@ -299,8 +317,31 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function ProcessList({ app, processes }: { app: string; processes: ProcessRecord[] }) {
+/** What a process uses now against what it may use, over all of its replicas. */
+function usageText(process: ProcessRecord, usage: ContainerUsage[]): string {
+  const memoryLimit = process.memory_limit ? `${process.memory_limit} limit` : 'no memory limit';
+  const cpuLimit = process.cpu_limit ? `${process.cpu_limit} CPU limit` : null;
+  if (usage.length === 0) return [memoryLimit, cpuLimit].filter(Boolean).join(' · ');
+  const memory = usage.reduce((sum, entry) => sum + entry.memory_bytes, 0);
+  const cpu = usage.reduce((sum, entry) => sum + entry.cpu_percent, 0);
+  const each = usage.length > 1 ? ' each' : '';
+  return [
+    `${bytes(memory)}${process.memory_limit ? `, ${memoryLimit}${each}` : ''}`,
+    `${cpu < 10 ? cpu.toFixed(1) : Math.round(cpu)}% CPU${cpuLimit ? `, ${process.cpu_limit} limit${each}` : ''}`,
+  ].join(' · ');
+}
+
+function ProcessList({
+  app,
+  processes,
+  release,
+}: {
+  app: string;
+  processes: ProcessRecord[];
+  release: string | undefined;
+}) {
   const scaling = useScaling(app, processes);
+  const stats = useQuery(q.stats(app));
   return (
     <>
       <ul className="flex flex-col">
@@ -317,12 +358,13 @@ function ProcessList({ app, processes }: { app: string; processes: ProcessRecord
                 <Replicas process={process} />
               </div>
               <span className="font-mono text-[12px] text-ink-3">
-                {[
-                  process.memory_limit ? `${process.memory_limit} mem` : 'no memory limit',
-                  process.cpu_limit ? `${process.cpu_limit} cpu` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {usageText(
+                  process,
+                  (stats.data ?? []).filter(
+                    (usage) =>
+                      usage.deployment_id === release && usage.process_type === process.process_type
+                  )
+                )}
               </span>
             </div>
             <ReplicaStepper process={process} scaling={scaling} />

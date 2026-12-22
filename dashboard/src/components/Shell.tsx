@@ -128,6 +128,7 @@ function SignedInShell() {
 /** Shown once updates have been down long enough not to be a reload or a page switch. */
 function Disconnected() {
   const live = useSyncExternalStore(client.watchLive, client.isLive);
+  const updating = useQuery(q.update()).data?.state === 'running';
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (live) {
@@ -143,8 +144,13 @@ function Disconnected() {
         <p className="flex items-start gap-2.5 border-b border-warn/40 bg-warn/[0.1] px-4 py-2.5 text-[13px] sm:px-6 lg:px-8">
           <Unplug aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-ink" />
           <span>
-            <strong className="font-semibold">Lost the connection to dekud.</strong> This page may
-            be out of date. It reconnects by itself; your apps keep running either way.
+            <strong className="font-semibold">
+              {updating
+                ? 'Deku is restarting to finish its update.'
+                : 'Lost the connection to dekud.'}
+            </strong>{' '}
+            This page may be out of date. It reconnects by itself; your apps keep running either
+            way.
           </span>
         </p>
       ) : null}
@@ -284,6 +290,15 @@ function Sidebar({ onClose }: { onClose: () => void }) {
           <span className="min-w-0 truncate text-ink">{host.data?.hostname ?? 'Connecting'}</span>
           <span className="ml-auto font-mono text-[12px] text-ink-3">{host.data?.version}</span>
         </div>
+        {host.data?.update_available ? (
+          <Link
+            to="/settings"
+            hash="version"
+            className="mt-1 inline-flex min-h-[24px] items-center gap-1.5 text-accent-ink underline underline-offset-[3px] pointer-coarse:min-h-10"
+          >
+            Update to {host.data.latest_version}
+          </Link>
+        ) : null}
         <p className="mt-1 text-ink-3">{live ? 'Live updates on' : 'Reconnecting to the daemon'}</p>
       </div>
     </div>

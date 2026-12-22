@@ -28,6 +28,8 @@ export const keys = {
   services: ['services'] as const,
   checks: ['host', 'checks'] as const,
   host: ['host', 'status'] as const,
+  update: ['host', 'update'] as const,
+  stats: (name: string) => ['stats', name] as const,
   events: ['host', 'events'] as const,
   routes: ['host', 'routes'] as const,
   proxy: ['host', 'proxy'] as const,
@@ -63,7 +65,21 @@ export const q = {
     queryOptions({ queryKey: keys.config(name), queryFn: () => client.listConfig(name) }),
   services: () => queryOptions({ queryKey: keys.services, queryFn: client.listServices }),
   checks: () => queryOptions({ queryKey: keys.checks, queryFn: client.listChecks }),
-  host: () => queryOptions({ queryKey: keys.host, queryFn: client.getHost }),
+  // A dashboard stays open for days, so it asks now and then whether a release came out.
+  host: () =>
+    queryOptions({ queryKey: keys.host, queryFn: client.getHost, refetchInterval: 3_600_000 }),
+  update: () =>
+    queryOptions({
+      queryKey: keys.update,
+      queryFn: client.updateStatus,
+      refetchInterval: (query) => (query.state.data?.state === 'running' ? 2000 : false),
+    }),
+  stats: (name: string) =>
+    queryOptions({
+      queryKey: keys.stats(name),
+      queryFn: () => client.appStats(name),
+      refetchInterval: 10_000,
+    }),
   events: () => queryOptions({ queryKey: keys.events, queryFn: client.listEvents }),
   routes: () => queryOptions({ queryKey: keys.routes, queryFn: client.listRoutes }),
   proxy: () => queryOptions({ queryKey: keys.proxy, queryFn: client.getProxy }),
