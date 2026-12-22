@@ -148,7 +148,7 @@ The documentation is published at <https://get-deku.vercel.app/>:
 
 ## Development
 
-Rust 1.94 or newer is required. The floor is declared once as `rust-version` in the workspace manifest and inherited by every member crate. CI builds with Rust 1.98.1, checks the 1.94 floor separately, and audits dependencies with `cargo audit`. Set `DEKU_DOCKER_IT=1` to also run the tests that start real containers.
+Rust 1.94 or newer is required. The floor is declared once as `rust-version` in the workspace manifest and inherited by every member crate. CI builds with Rust 1.100.1, checks the 1.94 floor separately, and audits dependencies with `cargo audit`. Set `DEKU_DOCKER_IT=1` to also run the tests that start real containers.
 
 Common verification commands:
 
