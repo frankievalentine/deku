@@ -3,63 +3,66 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Deku Laravel Starter</title>
+        <title>Laravel starter</title>
         <style>
             :root {
-                color: #1b150f;
-                background:
-                    radial-gradient(circle at top right, rgba(244, 189, 124, 0.28), transparent 25rem),
-                    linear-gradient(180deg, #fbf5ef 0%, #eddcc8 100%);
-                font-family: "Instrument Serif", Georgia, serif;
+              color-scheme: light dark;
+              --background: #ffffff;
+              --text: #171717;
+              --muted: #595959;
+              font-family: system-ui, sans-serif;
+              line-height: 1.6;
+              background: var(--background);
+              color: var(--text);
             }
 
-            * {
-                box-sizing: border-box;
+            @media (prefers-color-scheme: dark) {
+              :root {
+                --background: #111111;
+                --text: #ededed;
+                --muted: #a3a3a3;
+              }
             }
 
             body {
-                min-height: 100vh;
-                margin: 0;
-                display: grid;
-                place-items: center;
-                padding: 2rem;
+              margin: 0;
             }
 
             main {
-                max-width: 44rem;
-                padding: 2.5rem;
-                border-radius: 2rem;
-                background: rgba(255, 250, 244, 0.92);
-                box-shadow: 0 1rem 3rem rgba(45, 27, 9, 0.12);
+              max-width: 36rem;
+              margin: 0 auto;
+              padding: 6rem 1.5rem;
             }
 
-            p,
-            li {
-                font-family: "IBM Plex Sans", sans-serif;
-                line-height: 1.65;
+            h1 {
+              margin: 0 0 0.5rem;
+              font-size: 2rem;
+              line-height: 1.2;
+              letter-spacing: -0.02em;
             }
 
-            .eyebrow {
-                text-transform: uppercase;
-                letter-spacing: 0.12em;
-                font-size: 0.8rem;
-                color: #9a5d1c;
+            p {
+              margin: 0 0 1rem;
+              color: var(--muted);
+            }
+
+            a {
+              color: var(--text);
+              text-underline-offset: 0.2em;
+            }
+
+            code {
+              font-family: ui-monospace, monospace;
+              font-size: 0.9em;
+              color: var(--text);
             }
         </style>
     </head>
     <body>
         <main>
-            <p class="eyebrow">Deku Template</p>
-            <h1>Laravel starter</h1>
-            <p>
-                This template keeps the framework current by generating a fresh Laravel skeleton
-                during the Docker build, then applying a local view and route set for Deku.
-            </p>
-            <ul>
-                <li>Builder: Dockerfile</li>
-                <li>Health endpoint: /health</li>
-                <li>Optional services: Deku Postgres, MySQL, Redis</li>
-            </ul>
+          <h1>Laravel starter</h1>
+          <p>Your app is running on Deku. Edit <code>overrides/resources/views/welcome.blade.php</code> and deploy again to change this page.</p>
+          <p><a href="/health">Health check</a></p>
         </main>
     </body>
 </html>

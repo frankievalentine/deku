@@ -1,0 +1,2 @@
+release: php artisan migrate --force
+web: frankenphp php-server --root public/ --listen :${PORT:-8000}

@@ -4,7 +4,8 @@
   "summary": "A minimal FastAPI starter for Deku using a production Dockerfile and environment-driven settings.",
   "builder": "dockerfile",
   "stack": "FastAPI",
-  "last_verified": "2026-04-09",
+  "package_manager": "pip",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run fastapi-demo --path /absolute/path/to/repo/templates/fastapi",
   "healthcheck": "/health",
   "service_notes": [

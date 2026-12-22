@@ -20,6 +20,7 @@ If you already cloned the repository, copy the directory you want from `template
 - Use `templates/hono` when you want the smallest Bun-native API starter.
 - Use `templates/nextjs` or `templates/nuxt` when you want an SSR-capable JavaScript app.
 - Use `templates/astro` when you want a static site served from a container.
+- Use `templates/emdash-blog` when you want a blog with an admin panel.
 - Use `templates/vite-react` when you want a Bun-built frontend SPA.
 - Use `templates/django`, `templates/laravel`, or `templates/fastapi` when you want a framework starter that can grow into a database-backed app.
 
@@ -50,6 +51,7 @@ Laravel starter with a lightweight local overlay and a Docker build that creates
 - Best for: PHP web apps and dashboard-style applications
 - Health check: `/health`
 - Pair with: `deku postgres`, `deku mysql`, or `deku redis`
+- Migrations: run on every deploy
 
 ```bash
 deku deploy run laravel-demo --path /absolute/path/to/repo/templates/laravel
@@ -68,6 +70,23 @@ Static Astro site served from a production container.
 
 ```bash
 deku deploy run astro-demo --path /absolute/path/to/repo/templates/astro
+```
+
+### EmDash Blog
+
+Astro blog with the EmDash admin panel, SQLite, and sample posts.
+
+- Repo directory: [templates/emdash-blog](https://github.com/frankievalentine/deku/tree/main/templates/emdash-blog)
+- Builder: `dockerfile`
+- Package manager: `bun`
+- Best for: Blogs and small content sites edited in a browser
+- Health check: `/health`
+- Pair with: A storage mount at `/data/emdash`, added before the first deploy
+
+```bash
+deku storage ensure-directory emdash-demo /var/lib/deku/emdash-demo
+deku storage mount emdash-demo /var/lib/deku/emdash-demo /data/emdash
+deku deploy run emdash-demo --path /absolute/path/to/repo/templates/emdash-blog
 ```
 
 ### Node Express
@@ -134,14 +153,15 @@ deku deploy run vite-demo --path /absolute/path/to/repo/templates/vite-react
 
 ### Django
 
-Django starter that defaults to SQLite for the first deploy and can switch to a managed database later.
+Django starter that runs on SQLite until you link a managed database.
 
 - Repo directory: [templates/django](https://github.com/frankievalentine/deku/tree/main/templates/django)
 - Builder: `railpack`
 - Package manager: `pip`
 - Best for: Traditional server-rendered apps and admin-heavy backends
 - Health check: `/health`
-- Pair with: `deku postgres` when you outgrow SQLite
+- Pair with: `deku postgres` to keep data, because a deploy resets the SQLite file
+- Migrations: run on every deploy
 
 ```bash
 deku deploy run django-demo --path /absolute/path/to/repo/templates/django
@@ -164,7 +184,7 @@ deku deploy run nuxt-demo --path /absolute/path/to/repo/templates/nuxt
 
 ## Managed Service Pairings
 
-- Django: Default SQLite; pair with `deku postgres` when you want a managed relational database
+- Django: Pair with `deku postgres` to keep data. The default SQLite file is reset by each deploy
 - Laravel: Pair with `deku postgres`, `deku mysql`, or `deku redis` as the app grows
 - FastAPI: Pair with `deku postgres` when you need persistent data
 - Hono: Pair with `deku postgres` or `deku redis` when you need persistence
@@ -172,12 +192,13 @@ deku deploy run nuxt-demo --path /absolute/path/to/repo/templates/nuxt
 - Next.js and Nuxt: Add Deku-managed services through framework-standard environment variables as needed
 - Vite React: Static by default; pair it with another Deku app when you need an API
 - Astro: Static by default; no backing service required
+- EmDash Blog: SQLite and uploads on a storage mount; keep it on one replica
 
 ## Selection Notes
 
 - The Laravel starter intentionally keeps a lightweight local overlay and bootstraps the official Laravel skeleton during the Docker build.
 - These templates do not bundle sidecars. Use Deku-managed services instead.
-- Bun is enabled in the templates where it improves install and build speed without adding runtime ambiguity: `astro`, `nuxt`, `hono`, and `vite-react`.
+- Bun is enabled in the templates where it improves install and build speed without adding runtime ambiguity: `astro`, `emdash-blog`, `nuxt`, `hono`, and `vite-react`.
 
 ## Typical Flow
 

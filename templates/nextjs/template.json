@@ -4,7 +4,8 @@
   "summary": "A plain Next.js App Router starter for Deku with standalone output and a production Dockerfile.",
   "builder": "dockerfile",
   "stack": "Next.js",
-  "last_verified": "2026-04-09",
+  "package_manager": "npm",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run nextjs-demo --path /absolute/path/to/repo/templates/nextjs",
   "healthcheck": "/health",
   "service_notes": [

@@ -5,7 +5,7 @@
   "builder": "dockerfile",
   "stack": "Vite + React",
   "package_manager": "bun",
-  "last_verified": "2026-04-09",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run vite-demo --path /absolute/path/to/repo/templates/vite-react",
   "healthcheck": "/health",
   "service_notes": [
