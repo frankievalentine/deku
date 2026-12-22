@@ -58,6 +58,9 @@ pub struct LogLine {
     pub deployment_id: Option<String>,
     pub environment_id: Option<String>,
     pub source: String,
+    /// The process type that wrote a runtime line, such as `web`. Absent for
+    /// build and release output, and for lines stored before it was recorded.
+    pub process: Option<String>,
     pub stream: String,
     pub level: String,
     pub message: String,
@@ -115,7 +118,7 @@ impl LogQuery {
 }
 
 enum WriteOp {
-    Line(LogLine),
+    Line(Box<LogLine>),
     /// Answered once every line queued before it is stored.
     Flush(oneshot::Sender<()>),
 }
@@ -168,22 +171,48 @@ impl LogBus {
         stream: &str,
         message: &str,
     ) -> Result<LogLine> {
-        let line = LogLine {
+        self.store(LogLine {
             id: Uuid::new_v4().to_string(),
             app_id: app_id.to_string(),
             deployment_id: deployment_id.map(str::to_string),
             environment_id: environment_id.map(str::to_string),
             source: source.to_string(),
+            process: None,
             stream: stream.to_string(),
             level: parse_level(message).to_string(),
             message: message.to_string(),
             created_at: Utc::now(),
-        };
+        })
+        .await
+    }
 
+    /// Store a line a running container wrote, and hand it to live subscribers.
+    pub async fn append_runtime(
+        &self,
+        origin: &RuntimeOrigin,
+        stream: &str,
+        message: &str,
+    ) -> Result<LogLine> {
+        self.store(LogLine {
+            id: Uuid::new_v4().to_string(),
+            app_id: origin.app_id.clone(),
+            deployment_id: Some(origin.deployment_id.clone()),
+            environment_id: origin.environment_id.clone(),
+            source: SOURCE_RUNTIME.to_string(),
+            process: Some(origin.process.clone()),
+            stream: stream.to_string(),
+            level: parse_level(message).to_string(),
+            message: message.to_string(),
+            created_at: Utc::now(),
+        })
+        .await
+    }
+
+    async fn store(&self, line: LogLine) -> Result<LogLine> {
         // No subscribers is not an error.
         let _ = self.tx.send(line.clone());
         self.writer
-            .send(WriteOp::Line(line.clone()))
+            .send(WriteOp::Line(Box::new(line.clone())))
             .await
             .map_err(|_| anyhow!("the log writer has stopped"))?;
         Ok(line)
@@ -220,7 +249,7 @@ async fn run_writer(pool: SqlitePool, mut queue: mpsc::Receiver<WriteOp>) {
 
 fn take_op(op: WriteOp, batch: &mut Vec<LogLine>, acks: &mut Vec<oneshot::Sender<()>>) {
     match op {
-        WriteOp::Line(line) => batch.push(line),
+        WriteOp::Line(line) => batch.push(*line),
         WriteOp::Flush(ack) => acks.push(ack),
     }
 }
@@ -230,14 +259,15 @@ async fn write_batch(pool: &SqlitePool, batch: &[LogLine]) -> Result<()> {
     for line in batch {
         sqlx::query(
             "INSERT INTO log_lines \
-             (id, app_id, deployment_id, environment_id, source, stream, level, message, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (id, app_id, deployment_id, environment_id, source, process, stream, level, message, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )
         .bind(&line.id)
         .bind(&line.app_id)
         .bind(&line.deployment_id)
         .bind(&line.environment_id)
         .bind(&line.source)
+        .bind(&line.process)
         .bind(&line.stream)
         .bind(&line.level)
         .bind(&line.message)
@@ -291,9 +321,12 @@ async fn attach_to_running_containers(state: &SharedState) -> Result<()> {
                 state.logs.clone(),
                 state.docker.clone(),
                 container.id.clone(),
-                app.id.clone(),
-                Some(container.deployment_id.clone()),
-                environment_id,
+                RuntimeOrigin {
+                    app_id: app.id.clone(),
+                    deployment_id: container.deployment_id.clone(),
+                    environment_id,
+                    process: container.process_type.clone(),
+                },
                 CollectorStart::Now,
             );
             attached += 1;
@@ -304,6 +337,16 @@ async fn attach_to_running_containers(state: &SharedState) -> Result<()> {
         info!(containers = attached, "following container output");
     }
     Ok(())
+}
+
+/// What a running container's output belongs to.
+#[derive(Debug, Clone)]
+pub struct RuntimeOrigin {
+    pub app_id: String,
+    pub deployment_id: String,
+    pub environment_id: Option<String>,
+    /// The process type the container runs, such as `web`.
+    pub process: String,
 }
 
 /// Whether a collector should replay a container's existing output.
@@ -403,9 +446,7 @@ pub fn spawn_runtime_collector(
     logs: Arc<LogBus>,
     docker: Docker,
     container_id: String,
-    app_id: String,
-    deployment_id: Option<String>,
-    environment_id: Option<String>,
+    origin: RuntimeOrigin,
     start: CollectorStart,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -446,17 +487,7 @@ pub fn spawn_runtime_collector(
 
             let text = String::from_utf8_lossy(&message);
             for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                if let Err(error) = logs
-                    .append(
-                        &app_id,
-                        deployment_id.as_deref(),
-                        environment_id.as_deref(),
-                        SOURCE_RUNTIME,
-                        stream_name,
-                        line,
-                    )
-                    .await
-                {
+                if let Err(error) = logs.append_runtime(&origin, stream_name, line).await {
                     tracing::warn!(container = %container_id, error = %error, "failed to store log line");
                 }
             }
@@ -485,7 +516,7 @@ pub async fn query(
         // Search runs over the FTS index and joins back for the full record,
         // returning a snippet of the matching context.
         sqlx::query(
-            "SELECT l.id, l.app_id, l.deployment_id, l.environment_id, l.source, l.stream, \
+            "SELECT l.id, l.app_id, l.deployment_id, l.environment_id, l.source, l.process, l.stream, \
                     l.level, l.message, l.created_at, \
                     snippet(log_lines_fts, 0, '[', ']', '...', 12) AS snippet \
              FROM log_lines_fts \
@@ -511,7 +542,7 @@ pub async fn query(
         .await?
     } else {
         sqlx::query(
-            "SELECT l.id, l.app_id, l.deployment_id, l.environment_id, l.source, l.stream, \
+            "SELECT l.id, l.app_id, l.deployment_id, l.environment_id, l.source, l.process, l.stream, \
                     l.level, l.message, l.created_at, NULL AS snippet \
              FROM log_lines l \
              WHERE l.app_id = ?1 \
@@ -543,6 +574,7 @@ pub async fn query(
                     deployment_id: row.try_get("deployment_id")?,
                     environment_id: row.try_get("environment_id")?,
                     source: row.try_get("source")?,
+                    process: row.try_get("process")?,
                     stream: row.try_get("stream")?,
                     level: row.try_get("level")?,
                     message: row.try_get("message")?,
@@ -714,6 +746,23 @@ mod tests {
         assert_eq!(lines[1].line.level, "ERROR");
         assert_eq!(lines[1].line.stream, "stderr");
         assert_eq!(lines[1].line.deployment_id.as_deref(), Some("dep-1"));
+        assert_eq!(lines[1].line.process, None);
+
+        let origin = super::RuntimeOrigin {
+            app_id: app_id.clone(),
+            deployment_id: "dep-1".to_string(),
+            environment_id: None,
+            process: "worker".to_string(),
+        };
+        logs.append_runtime(&origin, "stdout", "processed job 1")
+            .await
+            .expect("append");
+        logs.flush().await.expect("flush");
+        let lines = query(&pool, &app_id, &LogQuery::default())
+            .await
+            .expect("query");
+        assert_eq!(lines[2].line.process.as_deref(), Some("worker"));
+        assert_eq!(lines[2].line.source, "runtime");
     }
 
     #[tokio::test]

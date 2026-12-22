@@ -168,7 +168,7 @@ async fn build_from_source(
         .await?;
 
         let exposed_ports = get_exposed_ports(docker, image_tag).await;
-        let procfile = crate::build::extract_procfile(docker, image_tag).await;
+        let procfile = crate::build::extract_procfile(docker, image_tag).await?;
 
         return Ok((
             BuiltImage {
@@ -558,14 +558,22 @@ async fn do_deploy(
                 };
 
             let exposed_ports = get_exposed_ports(docker, &recorded_tag).await;
+            // Redeploys and rollbacks arrive here, and must start the same workers the build did.
+            let procfile = crate::build::extract_procfile(docker, &recorded_tag).await?;
 
             (
                 BuiltImage {
-                    tag: recorded_tag,
+                    tag: recorded_tag.clone(),
                     exposed_ports,
-                    procfile: vec![],
+                    procfile,
                 },
-                None,
+                // Likewise the port and health check, which the image does not carry.
+                queries::get_image_deploy_settings(pool, app_id, &recorded_tag)
+                    .await?
+                    .map(|deploy| DekuToml {
+                        deploy: Some(deploy),
+                        ..DekuToml::default()
+                    }),
             )
         }
 
@@ -668,6 +676,9 @@ async fn do_deploy(
     let retire_secs = deploy_cfg.and_then(|cfg| cfg.retire).unwrap_or(60);
 
     queries::update_deployment(pool, deploy_id, DeployStatus::Built, Some(&built.tag)).await?;
+    if let Some(settings) = deploy_cfg {
+        queries::set_deployment_settings(pool, deploy_id, settings).await?;
+    }
 
     // ── Determine process types ────────────────────────────────────────────────
 
@@ -888,9 +899,12 @@ async fn do_deploy(
                 logs.clone(),
                 docker.clone(),
                 container_id.clone(),
-                app_id.clone(),
-                Some(deploy_id.to_string()),
-                Some(environment_id.to_string()),
+                crate::logs::RuntimeOrigin {
+                    app_id: app_id.clone(),
+                    deployment_id: deploy_id.to_string(),
+                    environment_id: Some(environment_id.to_string()),
+                    process: proc_type.clone(),
+                },
                 crate::logs::CollectorStart::Beginning,
             );
 
@@ -1789,6 +1803,34 @@ mod tests {
             app: &deku_core::types::App,
             reference: &str,
         ) -> anyhow::Result<String> {
+            self.deploy(
+                app,
+                DeploySource::Image {
+                    reference: reference.to_string(),
+                },
+            )
+            .await
+        }
+
+        async fn deploy_source(
+            &self,
+            app: &deku_core::types::App,
+            path: &std::path::Path,
+        ) -> anyhow::Result<String> {
+            self.deploy(
+                app,
+                DeploySource::Source {
+                    path: path.to_path_buf(),
+                },
+            )
+            .await
+        }
+
+        async fn deploy(
+            &self,
+            app: &deku_core::types::App,
+            source: DeploySource,
+        ) -> anyhow::Result<String> {
             run_deploy(
                 &self.pool,
                 &self.docker,
@@ -1798,9 +1840,7 @@ mod tests {
                 DeployRequest {
                     app_id: app.id.clone(),
                     app_name: app.name.clone(),
-                    source: DeploySource::Image {
-                        reference: reference.to_string(),
-                    },
+                    source,
                     force_builder: None,
                     build_host: None,
                     environment_id: None,
@@ -1832,8 +1872,29 @@ mod tests {
         .await
         .expect("app should create");
 
+        // Built from source with a worker and a port only deku.toml knows, so the rollback has to
+        // restore more than the image: it must start the worker and check the right port.
+        let source = tempfile::tempdir().expect("source dir");
+        std::fs::write(
+            source.path().join("Dockerfile"),
+            "FROM nginx:alpine\nCOPY Procfile /app/Procfile\n\
+             COPY site.conf /etc/nginx/conf.d/default.conf\n",
+        )
+        .expect("Dockerfile");
+        std::fs::write(
+            source.path().join("site.conf"),
+            "server { listen 8081; location / { root /usr/share/nginx/html; } }\n",
+        )
+        .expect("site.conf");
+        std::fs::write(source.path().join("deku.toml"), "[deploy]\nport = 8081\n")
+            .expect("deku.toml");
+        std::fs::write(
+            source.path().join("Procfile"),
+            "web: nginx -g 'daemon off;'\nworker: sleep 600\n",
+        )
+        .expect("Procfile");
         let first_id = h
-            .deploy_image(&app, "nginx:alpine")
+            .deploy_source(&app, source.path())
             .await
             .expect("first deploy");
         let first = queries::get_deployment(&h.pool, &first_id)
@@ -1847,6 +1908,8 @@ mod tests {
         for record in queries::list_containers_for_app(&h.pool, &app.id)
             .await
             .expect("containers")
+            .into_iter()
+            .filter(|record| record.process_type == "web")
         {
             let inspect = h
                 .docker
@@ -1903,6 +1966,19 @@ mod tests {
             .expect("a live deployment");
         assert!(matches!(live.status, DeployStatus::Live));
         assert_eq!(live.image_tag.as_deref(), Some(first_tag.as_str()));
+        let restored: std::collections::HashSet<String> =
+            queries::list_containers_for_app(&h.pool, &app.id)
+                .await
+                .expect("containers")
+                .into_iter()
+                .filter(|record| record.deployment_id == live.id)
+                .map(|record| record.process_type)
+                .collect();
+        assert_eq!(
+            restored,
+            ["web", "worker"].map(String::from).into(),
+            "a rollback starts every process, not only web"
+        );
 
         h.remove_running_containers(&app.id).await;
     }

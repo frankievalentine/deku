@@ -55,6 +55,8 @@ Without `builder = "railpack"`, Deku auto-detects a `Dockerfile`, `dockerfile`, 
 - `retire`: Seconds before old containers are retired
 
 These settings are applied by the live deploy pipeline in `dekud`, not just documented metadata.
+Deku records them with each deployment, so a redeploy or a rollback uses the settings its release was
+built with.
 
 Every running web replica is checked before a deploy switches traffic, and all ready replicas are
 added to the proxy upstream pool. A single unhealthy replica fails the deploy and leaves the
