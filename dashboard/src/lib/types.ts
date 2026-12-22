@@ -32,6 +32,8 @@ export interface Deployment {
   image_tag: string | null;
   created_at: string;
   finished_at: string | null;
+  /** Each environment has its own live release. */
+  environment: string;
   /** Which step failed, when the deploy failed. */
   failed_step?: DeployStep;
   /** Where the deploy came from, when known. */
@@ -70,7 +72,10 @@ export interface AppCertificate {
 
 export interface ProcessRecord {
   process_type: string;
+  /** How many replicas the next deploy starts. */
   scale: number;
+  /** How many the current release started. Differs from `scale` until a deploy applies it. */
+  replicas: number;
   healthy: number;
   memory_limit: string | null;
   cpu_limit: number | null;
@@ -161,7 +166,10 @@ export interface LogLine {
   deployment_id: string | null;
   source: 'build' | 'release' | 'runtime';
   stream: LogStream;
-  process: string;
+  /** The process type, such as `web`; null when the daemon did not record one. */
+  process: string | null;
+  /** The severity the daemon inferred from the text. */
+  level: 'error' | 'warning' | 'info';
   message: string;
   created_at: string;
 }
@@ -201,6 +209,10 @@ export interface AppSummary {
   processes: ProcessRecord[];
   current: Deployment | null;
   active: Deployment | null;
+  /** The newest deploy, whatever became of it. */
+  latest: Deployment | null;
+  /** The release a rollback would return to. */
+  previous: Deployment | null;
   recent: DeployStatus[];
 }
 

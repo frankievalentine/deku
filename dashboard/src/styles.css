@@ -21,11 +21,13 @@
   --color-line: var(--line);
   --color-line-2: var(--line-2);
   --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
   --color-accent-ink: var(--accent-ink);
   --color-accent-wash: var(--accent-wash);
   --color-on-accent: var(--on-accent);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
   --color-bad: var(--bad);
   --color-busy: var(--busy);
   --color-term: var(--term);
@@ -51,19 +53,23 @@
   --sunk: oklch(0.948 0.008 95);
   --ink: oklch(0.21 0.01 95);
   --ink-2: oklch(0.43 0.01 95);
-  --ink-3: oklch(0.59 0.01 95);
+  --ink-3: oklch(0.52 0.01 95);
   --line: oklch(0.89 0.007 95);
   --line-2: oklch(0.8 0.009 95);
   --accent: oklch(0.58 0.19 35);
+  /* Behind white text, so it stays deep enough to read on in both themes. */
+  --accent-fill: oklch(0.565 0.19 35);
   --accent-ink: oklch(0.5 0.18 35);
   --accent-wash: oklch(0.94 0.035 40);
   --on-accent: oklch(0.99 0.004 95);
   --ok: oklch(0.58 0.14 150);
   --warn: oklch(0.68 0.15 75);
-  --bad: oklch(0.56 0.2 28);
-  --busy: oklch(0.6 0.13 240);
+  --warn-ink: oklch(0.51 0.11 70);
+  --bad: oklch(0.53 0.2 28);
+  --busy: oklch(0.52 0.13 245);
   --term: oklch(0.21 0.008 95);
   --term-ink: oklch(0.9 0.006 95);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2366645b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 [data-theme="dark"] {
@@ -72,26 +78,30 @@
   --sunk: oklch(0.145 0.006 95);
   --ink: oklch(0.94 0.006 95);
   --ink-2: oklch(0.76 0.008 95);
-  --ink-3: oklch(0.59 0.008 95);
+  --ink-3: oklch(0.64 0.008 95);
   --line: oklch(0.27 0.007 95);
   --line-2: oklch(0.37 0.008 95);
   --accent: oklch(0.7 0.17 40);
+  --accent-fill: oklch(0.565 0.18 37);
   --accent-ink: oklch(0.77 0.14 42);
   --accent-wash: oklch(0.29 0.06 40);
-  --on-accent: oklch(0.16 0.01 40);
+  --on-accent: oklch(0.99 0.004 95);
   --ok: oklch(0.74 0.15 150);
   --warn: oklch(0.8 0.14 80);
+  --warn-ink: oklch(0.8 0.14 80);
   --bad: oklch(0.7 0.18 28);
   --busy: oklch(0.74 0.12 240);
   --term: oklch(0.13 0.006 95);
   --term-ink: oklch(0.9 0.006 95);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a5a39b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 html {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-body-family);
-  font-size: 14px;
+  /* 14px at the browser default, and still larger when the reader asks for larger text. */
+  font-size: 87.5%;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   color-scheme: light;
@@ -104,6 +114,24 @@ html[data-theme="dark"] {
 body {
   margin: 0;
   background: var(--bg);
+}
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) {
+  input:not([type="radio"], [type="checkbox"], [type="file"]),
+  select {
+    font-size: 16px;
+  }
+}
+
+/* A row that scrolls sideways fades at the edge it continues past. */
+.scroll-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.scroll-row::-webkit-scrollbar {
+  display: none;
 }
 
 .font-display {
@@ -121,9 +149,22 @@ body {
   border-radius: var(--radius);
 }
 
-:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* In the base layer, so a component that draws its own focus style can turn this one off. */
+@layer base {
+  /* The browser's own arrow differs by platform and sits against the edge. */
+  select {
+    appearance: none;
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+    background-size: 14px;
+    cursor: pointer;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -188,7 +229,7 @@ body {
 [cmdk-group-heading] {
   padding: 10px 12px 4px;
   font-family: var(--font-mono-family);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);

@@ -9,13 +9,28 @@ export const STEPS: Array<{ id: DeployStep; label: string }> = [
   { id: 'live', label: 'Live' },
 ];
 
+/** The step a deploy in progress is on, as an index into STEPS. */
+const STATUS_STEP: Partial<Record<Deployment['status'], number>> = {
+  pending: 0,
+  building: 0,
+  built: 1,
+  deploying: 1,
+  health_checking: 2,
+};
+
 type StepState = 'done' | 'running' | 'failed' | 'skipped' | 'waiting';
 
 export function stepState(deployment: Deployment, step: DeployStep): StepState {
   const timing = deployment.steps[step];
   if (deployment.failed_step === step) return 'failed';
   if (!timing) {
-    if (isInProgress(deployment.status)) return 'waiting';
+    if (isInProgress(deployment.status)) {
+      // The apps list has no step times, only the status, and that says how far the deploy got.
+      if (Object.keys(deployment.steps).length > 0) return 'waiting';
+      const reached = STATUS_STEP[deployment.status] ?? 0;
+      const index = STEPS.findIndex((entry) => entry.id === step);
+      return index < reached ? 'done' : index === reached ? 'running' : 'waiting';
+    }
     // A deploy from before its events were kept has no step history; a live
     // one passed every step. Otherwise a finished deploy skipped this step, as
     // an image deploy skips the build or an app without a release command
@@ -97,7 +112,7 @@ export function DeployProgress({
               ) : null}
             </span>
             <span className="flex items-center gap-2">
-              <span className="font-mono text-[11px] text-ink-3">
+              <span className="font-mono text-[12px] text-ink-3">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <span
@@ -112,7 +127,7 @@ export function DeployProgress({
                 <X aria-hidden="true" className="ml-auto size-3.5 text-bad" />
               ) : null}
             </span>
-            <span className="mt-1 block font-mono text-[11.5px] text-ink-3">
+            <span className="mt-1 block font-mono text-[12px] text-ink-3">
               {state === 'skipped' ? (
                 deployment.status === 'failed' ? (
                   'Not reached'

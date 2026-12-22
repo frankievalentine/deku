@@ -29,6 +29,8 @@ export interface Deployment {
   image_tag: string | null;
   created_at: string;
   finished_at: string | null;
+  /** The slug of the environment it was deployed to, when one is recorded. */
+  environment?: string;
   /** The build's own URL, present while it is retained and a global domain is set. */
   preview_url?: string;
 }
@@ -470,6 +472,8 @@ export interface LogLine {
   deployment_id: string | null;
   environment_id: string | null;
   source: 'build' | 'release' | 'runtime' | string;
+  /** The process type that wrote a runtime line; absent for lines stored before it was recorded. */
+  process?: string | null;
   stream: 'stdout' | 'stderr' | string;
   level: string;
   message: string;

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { client } from '../api/client';
-import { Button, Cli, Field, Input } from './ui';
+import { Button, Cli, Field, Input, useTitle } from './ui';
 
 /**
  * Exchange the dashboard token for a session. The token is sent once and kept
  * nowhere: afterwards the browser holds only an HttpOnly cookie.
  */
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+  useTitle('Sign in');
   const [token, setToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);

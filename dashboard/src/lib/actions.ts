@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { client } from '../api/client';
 import { toast } from '../components/ui';
+import { shortSha } from './format';
 
 /** Deploy and roll back for one app. Both land on the new deploy so it can be watched. */
 export function useDeployActions(app: string) {
@@ -19,9 +20,9 @@ export function useDeployActions(app: string) {
   });
 
   const rollback = useMutation({
-    mutationFn: () => client.rollback(app),
-    onSuccess: (deployment) => {
-      toast(`Rolling back ${app} to ${deployment.image_tag}`, 'busy');
+    mutationFn: (to: string) => client.rollback(app, to),
+    onSuccess: (deployment, to) => {
+      toast(`Rolling back ${app} to ${shortSha(to)}`, 'busy');
       void watch(deployment.id);
     },
     onError: (error) => toast(error.message, 'bad'),

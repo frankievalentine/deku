@@ -7,12 +7,15 @@ import {
   Button,
   Cli,
   ConfirmButton,
+  DestroyForm,
   Dot,
   Empty,
   Field,
   Input,
+  LoadError,
   Row,
   Select,
+  useTitle,
 } from '../components/ui';
 import { useAction } from '../lib/actions';
 import { absolute, relative, useNow } from '../lib/format';
@@ -30,6 +33,7 @@ const KIND_LABEL: Record<ServiceKind, string> = {
 const KINDS = Object.keys(KIND_LABEL) as ServiceKind[];
 
 export function ServicesPage() {
+  useTitle('Services');
   const services = useQuery(q.services());
   const [creating, setCreating] = useState(false);
   const list = services.data ?? [];
@@ -41,9 +45,10 @@ export function ServicesPage() {
         <div>
           <h1 className="font-display text-[26px] leading-tight">Services</h1>
           <p className="mt-0.5 text-ink-2">
-            {list.length} managed services on the private deku network.
+            {list.length === 1 ? '1 managed service' : `${list.length} managed services`} on the
+            private deku network.
             {unprotected > 0 ? (
-              <span className="text-warn"> {unprotected} without a backup schedule.</span>
+              <span className="text-warn-ink"> {unprotected} without a backup schedule.</span>
             ) : null}
           </p>
         </div>
@@ -60,7 +65,9 @@ export function ServicesPage() {
 
       {creating ? <CreateService onDone={() => setCreating(false)} /> : null}
 
-      {services.isSuccess && list.length === 0 ? (
+      {services.isError ? (
+        <LoadError what="your services" onRetry={() => void services.refetch()} />
+      ) : services.isSuccess && list.length === 0 ? (
         <Empty title="No services yet" command="deku postgres create <name>">
           Postgres, MySQL, MariaDB, Redis and MongoDB run as containers with their own volume. Link
           one to an app and its connection URL is set for you.
@@ -103,7 +110,7 @@ function CreateService({ onDone }: { onDone: () => void }) {
       <Field
         label="Name"
         hint="Lowercase letters, digits and dashes."
-        className="min-w-[220px] flex-1"
+        className="flex-1 basis-[200px]"
       >
         <Input
           mono
@@ -113,13 +120,8 @@ function CreateService({ onDone }: { onDone: () => void }) {
           placeholder="shop-db"
         />
       </Field>
-      <div className="flex gap-2">
-        <Button
-          type="submit"
-          className="mt-6"
-          variant="primary"
-          disabled={!name.trim() || create.isPending}
-        >
+      <div className="flex gap-2 sm:mt-6">
+        <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending}>
           {create.isPending ? 'Creating…' : 'Create service'}
         </Button>
         <Button variant="ghost" onClick={onDone}>
@@ -145,7 +147,7 @@ function ServiceRow({ service }: { service: ManagedService }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="grid w-full grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 px-2 py-3 text-left hover:bg-sunk/60 md:grid-cols-[minmax(200px,1.2fr)_minmax(140px,1fr)_minmax(160px,1fr)_20px]"
+        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-1 px-2 py-3 text-left hover:bg-sunk/60 md:grid-cols-[minmax(200px,1.2fr)_minmax(140px,1fr)_minmax(160px,1fr)_20px]"
       >
         <span className="flex min-w-0 items-center gap-3">
           <Dot
@@ -155,7 +157,12 @@ function ServiceRow({ service }: { service: ManagedService }) {
             <span className="block truncate font-mono text-[13.5px] font-medium">
               {service.name}
             </span>
-            <span className="block text-[12.5px] text-ink-3">{KIND_LABEL[service.kind]}</span>
+            <span className="block truncate text-[12.5px] text-ink-3">
+              {KIND_LABEL[service.kind]}
+              {service.linked_apps.length > 0 ? (
+                <span className="md:hidden">, used by {service.linked_apps.join(', ')}</span>
+              ) : null}
+            </span>
           </span>
         </span>
         <span className="hidden min-w-0 truncate text-[12.5px] text-ink-2 md:block">
@@ -166,7 +173,7 @@ function ServiceRow({ service }: { service: ManagedService }) {
           )}
         </span>
         <span
-          className={`col-span-2 text-[12.5px] md:col-span-1 ${stale ? 'text-warn' : 'text-ink-2'}`}
+          className={`col-span-2 pl-[19px] text-[12.5px] md:col-span-1 md:pl-0 ${stale ? 'text-warn-ink' : 'text-ink-2'}`}
         >
           {service.last_backup_at
             ? `Backed up ${relative(service.last_backup_at, now)}`
@@ -189,7 +196,7 @@ function ServiceRow({ service }: { service: ManagedService }) {
 
 function ServiceDetail({ service }: { service: ManagedService }) {
   return (
-    <div className="grid gap-8 px-2 pt-2 pb-6 md:pl-[30px] lg:grid-cols-2">
+    <div className="grid gap-8 px-2 pt-2 pb-6 md:pl-[30px] xl:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-8">
         <Connection service={service} />
         <LinkedApps service={service} />
@@ -197,6 +204,7 @@ function ServiceDetail({ service }: { service: ManagedService }) {
       <div className="flex min-w-0 flex-col gap-8">
         <Backups service={service} />
         <Output service={service} />
+        <DestroyService service={service} />
       </div>
     </div>
   );
@@ -204,9 +212,9 @@ function ServiceDetail({ service }: { service: ManagedService }) {
 
 function Subheading({ children, action }: { children: string; action?: ReactNode }) {
   return (
-    <div className="mb-2 flex items-center gap-3 border-b border-line pb-1.5">
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line pb-1.5">
       <h3 className="text-[12.5px] font-semibold">{children}</h3>
-      {action ? <div className="ml-auto min-w-0">{action}</div> : null}
+      {action ? <div className="ml-auto max-w-full min-w-0">{action}</div> : null}
     </div>
   );
 }
@@ -231,14 +239,16 @@ function Connection({ service }: { service: ManagedService }) {
           <div>
             <dt className="text-[12px] text-ink-3">URL</dt>
             <dd className="mt-0.5 flex items-center gap-2">
-              <span className="min-w-0 truncate font-mono text-[12.5px]">
+              <span
+                className={`min-w-0 font-mono text-[12.5px] ${revealed ? 'break-all' : 'truncate'}`}
+              >
                 {revealed ? c.url : c.url.replace(/:[^:@/]+@/, ':••••••@')}
               </span>
               <button
                 type="button"
                 onClick={() => setRevealed((value) => !value)}
                 aria-label={revealed ? 'Hide password' : 'Reveal password'}
-                className="rounded-ui inline-flex size-7 shrink-0 items-center justify-center text-ink-3 hover:bg-sunk hover:text-ink"
+                className="rounded-ui inline-flex size-7 shrink-0 items-center justify-center text-ink-3 hover:bg-sunk hover:text-ink pointer-coarse:size-9"
               >
                 {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
@@ -291,7 +301,7 @@ function LinkedApps({ service }: { service: ManagedService }) {
             <Link
               to="/apps/$app/config"
               params={{ app }}
-              className="font-mono text-[12.5px] hover:underline"
+              className="inline-flex min-h-[24px] items-center font-mono text-[12.5px] hover:underline"
             >
               {app}
             </Link>
@@ -434,12 +444,39 @@ function Output({ service }: { service: ManagedService }) {
         Recent output
       </Subheading>
       <div className="rounded-ui bg-term px-3.5 py-2.5 font-mono text-[12px] leading-[1.65] text-term-ink/85">
-        {(logs.data ?? []).map((line) => (
-          <div key={line} className="break-words">
+        {(logs.data ?? []).map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: output lines are positional and repeat
+          <div key={index} className="break-words">
             {line}
           </div>
         ))}
+        {logs.data?.length === 0 ? <p className="text-term-ink/65">No output yet.</p> : null}
       </div>
+    </section>
+  );
+}
+
+function DestroyService({ service }: { service: ManagedService }) {
+  const destroy = useAction(
+    () => client.destroyService(service.name),
+    `Destroyed ${service.name} and its data`
+  );
+  return (
+    <section>
+      <Subheading>Destroy</Subheading>
+      <DestroyForm
+        name={service.name}
+        action="Destroy service"
+        command={`deku ${service.kind} destroy ${service.name}`}
+        pending={destroy.isPending}
+        onDestroy={() => destroy.mutate(undefined)}
+      >
+        This deletes the {KIND_LABEL[service.kind]} container and all of its data. It cannot be
+        undone.
+        {service.linked_apps.length > 0
+          ? ` ${service.linked_apps.join(' and ')} will lose the connection URL.`
+          : ''}
+      </DestroyForm>
     </section>
   );
 }

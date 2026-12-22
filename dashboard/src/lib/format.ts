@@ -43,7 +43,11 @@ export function duration(ms: number): string {
 }
 
 export function deployDuration(deployment: Deployment, now = Date.now()): string {
-  const end = deployment.finished_at ? new Date(deployment.finished_at).getTime() : now;
+  // The daemon moves a deploy's finish time when it is rolled back, so go by when it went live.
+  const wentLive = deployment.steps.live?.started_at;
+  if (deployment.status === 'rolled_back' && !wentLive) return '';
+  const finished = deployment.status === 'rolled_back' ? wentLive : deployment.finished_at;
+  const end = finished ? new Date(finished).getTime() : now;
   return duration(end - new Date(deployment.created_at).getTime());
 }
 
@@ -73,6 +77,24 @@ const IN_PROGRESS: DeployStatus[] = [
 
 export function isInProgress(status: DeployStatus): boolean {
   return IN_PROGRESS.includes(status);
+}
+
+/** The deploys of one environment. Production is what the app's own pages describe. */
+export function inEnvironment(deployments: Deployment[], slug = 'production'): Deployment[] {
+  return deployments.filter((deployment) => deployment.environment === slug);
+}
+
+/**
+ * The release a rollback returns to: the newest live deploy before the current one that runs a
+ * different image. A redeploy or an earlier rollback leaves entries that would change nothing.
+ */
+export function rollbackTarget(deployments: Deployment[]): Deployment | null {
+  const [current, ...earlier] = deployments.filter((deployment) => deployment.status === 'live');
+  return (
+    earlier.find(
+      (deployment) => deployment.image_tag !== null && deployment.image_tag !== current?.image_tag
+    ) ?? null
+  );
 }
 
 export const STATUS_LABEL: Record<DeployStatus, string> = {

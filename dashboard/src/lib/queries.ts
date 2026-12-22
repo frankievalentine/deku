@@ -1,6 +1,7 @@
 import { QueryClient, queryOptions, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { client } from '../api/client';
+import { ApiError } from '../api/http';
 import type { Deployment, HostEvent, LogLine } from './types';
 
 export const queryClient = new QueryClient({
@@ -9,7 +10,9 @@ export const queryClient = new QueryClient({
       // The host event stream invalidates what changes; nothing needs to poll or refetch on focus.
       staleTime: Number.POSITIVE_INFINITY,
       refetchOnWindowFocus: false,
-      retry: 1,
+      // Asking again for something that is not there only delays saying so.
+      retry: (failures, error) =>
+        failures < 1 && !(error instanceof ApiError && error.status < 500),
     },
   },
 });
@@ -165,6 +168,7 @@ export function useHostEvents(): void {
         case 'settings.changed':
           void cache.invalidateQueries({ queryKey: ['settings'] });
           void cache.invalidateQueries({ queryKey: ['host'] });
+          void cache.invalidateQueries({ queryKey: keys.apps, exact: true });
           break;
         case 'resync':
           void cache.invalidateQueries();
