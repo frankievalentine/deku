@@ -9,6 +9,14 @@ export default defineConfig({
       title: 'Deku',
       description: 'A modern, lightweight self-hosted PaaS built with Rust, Angie, and Astro.',
       customCss: ['./src/styles/tokens.css', './src/styles/docs.css'],
+      head: [
+        {
+          tag: 'meta',
+          attrs: { property: 'og:image', content: 'https://get-deku.vercel.app/images/og.png' },
+        },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+      ],
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/frankievalentine/deku' },
       ],

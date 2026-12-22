@@ -14,14 +14,16 @@
   --deku-paper-sunk: oklch(0.945 0.008 95);
   --deku-ink: oklch(0.2 0.01 95);
   --deku-ink-soft: oklch(0.42 0.01 95);
-  --deku-ink-faint: oklch(0.58 0.01 95);
+  --deku-ink-faint: oklch(0.52 0.01 95);
   --deku-rule: oklch(0.86 0.008 95);
   --deku-rule-strong: oklch(0.74 0.01 95);
   --deku-signal: oklch(0.58 0.19 35);
   --deku-signal-ink: oklch(0.5 0.18 35);
   --deku-signal-wash: oklch(0.93 0.04 40);
   --deku-live: oklch(0.6 0.15 150);
+  --deku-numeral: oklch(0.63 0.01 95);
   --deku-terminal: oklch(0.2 0.008 95);
+  --deku-terminal-edge: oklch(0.2 0.01 95 / 0.25);
   --deku-terminal-ink: oklch(0.9 0.006 95);
   --deku-terminal-dim: oklch(0.62 0.01 95);
   --deku-grid-line: oklch(0.2 0.01 95 / 0.045);
@@ -40,7 +42,9 @@
   --deku-signal-ink: oklch(0.76 0.15 42);
   --deku-signal-wash: oklch(0.3 0.06 40);
   --deku-live: oklch(0.74 0.15 150);
+  --deku-numeral: oklch(0.52 0.008 95);
   --deku-terminal: oklch(0.13 0.006 95);
+  --deku-terminal-edge: oklch(0.42 0.008 95);
   --deku-grid-line: oklch(0.94 0.006 95 / 0.04);
 }
 
@@ -58,7 +62,9 @@
     --deku-signal-ink: oklch(0.76 0.15 42);
     --deku-signal-wash: oklch(0.3 0.06 40);
     --deku-live: oklch(0.74 0.15 150);
+    --deku-numeral: oklch(0.52 0.008 95);
     --deku-terminal: oklch(0.13 0.006 95);
+    --deku-terminal-edge: oklch(0.42 0.008 95);
     --deku-grid-line: oklch(0.94 0.006 95 / 0.04);
   }
 }

@@ -25,6 +25,9 @@ else is coloured.
 
 - The landing page puts every section in one centred `.frame` (1240px, growing to 1440px on very
   wide screens), so the composition holds from 390px to 2560px.
+- Landing screenshots come in six versions: desktop (2400x1500), tablet (1536x1240) and phone
+  (780x1120), each in light and dark. The smaller two are captures of the dashboard at 768px and
+  390px, because a shrunken desktop one is unreadable.
 - The docs keep Starlight's layout. `--sl-content-width` sets the reading measure; Starlight
   centres the column beside the sidebar and shows the table of contents on wide screens.
 - Docs URLs stay at the site root (`/installation/`, `/reference/cli-reference/`), because the
