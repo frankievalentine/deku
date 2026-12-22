@@ -13,8 +13,8 @@ mkdir -p "${EMDASH_UPLOADS_DIR}"
 
 if [ "${EMDASH_AUTO_BOOTSTRAP:-true}" = "true" ] && [ ! -f "${EMDASH_DB_PATH}" ]; then
   echo "Initializing EmDash data store at ${EMDASH_DB_PATH}"
-  ./node_modules/.bin/emdash init
-  ./node_modules/.bin/emdash seed
+  ./node_modules/.bin/emdash init --database "${EMDASH_DB_PATH}"
+  ./node_modules/.bin/emdash seed --database "${EMDASH_DB_PATH}" --uploads-dir "${EMDASH_UPLOADS_DIR}"
 fi
 
 exec node ./dist/server/entry.mjs

@@ -1,6 +1,6 @@
 # EmDash Blog Starter
 
-This template packages the `emdash-simple` Astro app for Deku.
+This template packages the EmDash blog starter for Deku.
 
 It uses Bun for dependency installation and builds, Node.js for the runtime server, and SQLite plus local uploads for content storage.
 

@@ -19,5 +19,6 @@ deku deploy run vite-demo --path /absolute/path/to/repo/templates/vite-react
 ## Files
 
 - `Dockerfile`: Bun build stage plus Nginx runtime
+- `nginx.conf`: serves the app for client-side routes, so deep links and reloads work
 - `src/`: React app source
 - `public/health`: health probe file

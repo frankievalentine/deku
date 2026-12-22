@@ -1,9 +1,9 @@
-FROM oven/bun:1.4.2 AS deps
+FROM oven/bun:1.5.0 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.2 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 ENV EMDASH_DATA_DIR=/data/emdash
 COPY package.json bun.lock ./
@@ -13,7 +13,7 @@ COPY seed ./seed
 COPY src ./src
 RUN bun run build
 
-FROM node:24-bookworm-slim AS runner
+FROM node:26-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0

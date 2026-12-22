@@ -4,7 +4,8 @@
   "summary": "A minimal Express API starter for Deku with a Dockerfile and health endpoint.",
   "builder": "dockerfile",
   "stack": "Node + Express",
-  "last_verified": "2026-04-09",
+  "package_manager": "npm",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run express-demo --path /absolute/path/to/repo/templates/node-express",
   "healthcheck": "/health",
   "service_notes": [

@@ -1,18 +1,9 @@
 export default function Page() {
   return (
-    <main className="page">
-      <div className="card">
-        <p className="eyebrow">Deku Template</p>
-        <h1>Next.js starter</h1>
-        <p>
-          This is a plain App Router starter shaped for Deku source deploys.
-        </p>
-        <ul>
-          <li>Builder: Dockerfile</li>
-          <li>Runtime: Next.js standalone</li>
-          <li>Health endpoint: /health</li>
-        </ul>
-      </div>
+    <main>
+      <h1>Next.js starter</h1>
+      <p>Your app is running on Deku. Edit <code>app/page.tsx</code> and deploy again to change this page.</p>
+      <p><a href="/health">Health check</a></p>
     </main>
   );
 }

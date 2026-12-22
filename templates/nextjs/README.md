@@ -20,3 +20,4 @@ deku deploy run nextjs-demo --path /absolute/path/to/repo/templates/nextjs
 - `Dockerfile`: production multi-stage Next.js image
 - `next.config.mjs`: enables standalone output
 - `app/`: App Router source
+- `public/`: static files served from `/`

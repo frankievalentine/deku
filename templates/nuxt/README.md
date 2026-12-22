@@ -3,7 +3,7 @@
 This template is a clean SSR-capable Nuxt starter for Deku using `railpack`.
 
 It keeps a framework-default app shape with an explicit production start command.
-The template includes a Bun lockfile so Nixpacks can build it with Bun.
+The template includes a Bun lockfile so Railpack can build it with Bun.
 
 ## Deploy
 

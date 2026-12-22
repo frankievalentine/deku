@@ -4,11 +4,12 @@
   "summary": "A minimal Django starter for Deku using Railpack and environment-driven settings.",
   "builder": "railpack",
   "stack": "Django",
-  "last_verified": "2026-04-09",
+  "package_manager": "pip",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run django-demo --path /absolute/path/to/repo/templates/django",
   "healthcheck": "/health",
   "service_notes": [
-    "Uses SQLite by default for a zero-setup first deploy.",
-    "Set DATABASE_URL to pair the app with deku postgres."
+    "Uses SQLite until a database is linked. That file lives in the container, so a deploy resets it.",
+    "Link deku postgres to keep data. Migrations run on every deploy."
   ]
 }

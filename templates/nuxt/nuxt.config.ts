@@ -1,5 +1,11 @@
 export default defineNuxtConfig({
-  compatibilityDate: "2026-04-09",
+  compatibilityDate: "2026-12-22",
   devtools: { enabled: false },
-  css: []
+  css: ["~~/assets/main.css"],
+  app: {
+    head: {
+      title: "Nuxt starter",
+      htmlAttrs: { lang: "en" }
+    }
+  }
 });

@@ -5,7 +5,7 @@
   "builder": "dockerfile",
   "stack": "Astro",
   "package_manager": "bun",
-  "last_verified": "2026-04-09",
+  "last_verified": "2026-12-22",
   "deploy_path_example": "deku deploy run astro-demo --path /absolute/path/to/repo/templates/astro",
   "healthcheck": "/health/",
   "service_notes": [
