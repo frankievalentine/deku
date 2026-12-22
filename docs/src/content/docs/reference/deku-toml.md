@@ -74,7 +74,11 @@ seconds later. Handle `SIGTERM` to finish the current request or job and exit cl
 
 ## Processes
 
-The `[processes]` table controls desired process counts by Procfile type.
+The `[processes]` table sets how many replicas each Procfile process runs.
+
+Every deploy from source applies these counts to the processes the table names, and they replace
+counts set with `deku ps scale` or in the dashboard once a production deploy is live. A process the
+table leaves out keeps its saved count. Redeploys and rollbacks use the saved counts.
 
 Example:
 

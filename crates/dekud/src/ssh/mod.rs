@@ -460,6 +460,7 @@ async fn run_git_deploy(
         // production, which is what the branch-to-environment mapping will
         // refine later.
         environment_id: None,
+        trigger: crate::deploy::DeployTrigger::Git,
     };
 
     let deploy_lock = state.deploy_locks.for_app(&app.id);

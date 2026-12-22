@@ -208,6 +208,8 @@ fn build_api_router(state: SharedState) -> Router {
         )
         .route("/api/dashboard/token", post(rotate_dashboard_token))
         .route("/api/version", get(get_version_status))
+        .route("/api/update", get(get_update_status).post(start_update))
+        .route("/api/apps/{name}/stats", get(get_app_stats))
         // Archive deploy
         .route(
             "/api/apps/{name}/deploy/archive",
@@ -880,6 +882,66 @@ async fn get_version_status(State(state): State<SharedState>) -> impl IntoRespon
     match version::resolve_version_status(&state.version_status).await {
         Ok(status) => (StatusCode::OK, Json(status)).into_response(),
         Err(error) => internal_error(error).into_response(),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/update",
+    tag = "system",
+    responses((status = 200, description = "Whether this host can update itself, and how the last update went"))
+)]
+async fn get_update_status(State(state): State<SharedState>) -> impl IntoResponse {
+    Json(crate::update::status(&state.config).await)
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct StartUpdateBody {
+    /// The release to install. It must be the latest one, so a page left open cannot install
+    /// something other than what it showed.
+    version: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/update",
+    tag = "system",
+    request_body = StartUpdateBody,
+    responses(
+        (status = 202, description = "The update started; dekud restarts during it"),
+        (status = 409, description = "That is not a newer release, or an update cannot start now")
+    )
+)]
+async fn start_update(
+    State(state): State<SharedState>,
+    Json(body): Json<StartUpdateBody>,
+) -> impl IntoResponse {
+    let conflict = |message: String| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": message })),
+        )
+            .into_response()
+    };
+    let version = match version::resolve_version_status(&state.version_status).await {
+        Ok(status) => status,
+        Err(error) => return internal_error(error).into_response(),
+    };
+    let Some(latest) = version.latest_version.filter(|_| version.update_available) else {
+        return conflict("there is no newer release to install".to_string());
+    };
+    if latest.trim_start_matches('v') != body.version.trim_start_matches('v') {
+        return conflict(format!(
+            "the latest release is {latest}; reload and try again"
+        ));
+    }
+    match crate::update::start(&state.pool, &state.config, &latest).await {
+        Ok(()) => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "message": "update started", "version": latest })),
+        )
+            .into_response(),
+        Err(error) => conflict(format!("{error:#}")),
     }
 }
 
@@ -3970,6 +4032,13 @@ async fn list_deployments(
             .into_iter()
             .collect();
 
+    let triggers: std::collections::HashMap<String, String> =
+        queries::list_deployment_triggers(&state.pool, &app.id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+
     let mut reachable: std::collections::HashSet<String> = std::collections::HashSet::new();
     if state.config.global_domain.is_some() {
         for environment in queries::list_environments(&state.pool, &app.id)
@@ -3995,6 +4064,9 @@ async fn list_deployments(
             // Each environment has its own live release, so a reader has to know which is which.
             if let Some(slug) = slugs.get(&deployment.id) {
                 value["environment"] = serde_json::Value::String(slug.clone());
+            }
+            if let Some(trigger) = triggers.get(&deployment.id) {
+                value["trigger"] = serde_json::Value::String(trigger.clone());
             }
             let url = slugs
                 .get(&deployment.id)
@@ -4097,6 +4169,7 @@ async fn resolve_deploy_environment(
 )]
 async fn trigger_deploy(
     State(state): State<SharedState>,
+    authenticated: Option<axum::Extension<session::AuthenticatedBy>>,
     axum::extract::Path(name): axum::extract::Path<String>,
     Json(body): Json<DeployBody>,
 ) -> impl IntoResponse {
@@ -4134,6 +4207,7 @@ async fn trigger_deploy(
         force_builder: body.builder,
         build_host: body.build_host,
         environment_id: Some(environment_id),
+        trigger: deploy_trigger(authenticated.as_deref()),
     };
 
     let pool = state.pool.clone();
@@ -4159,6 +4233,20 @@ async fn trigger_deploy(
         .into_response()
 }
 
+/// Where a deploy request came from. Only the trusted Unix socket carries no authentication, and
+/// the CLI is what talks to it.
+fn deploy_trigger(
+    authenticated: Option<&session::AuthenticatedBy>,
+) -> crate::deploy::DeployTrigger {
+    use crate::deploy::DeployTrigger;
+    match authenticated {
+        None => DeployTrigger::Cli,
+        Some(session::AuthenticatedBy::Session(_)) => DeployTrigger::Dashboard,
+        Some(session::AuthenticatedBy::DeployToken) => DeployTrigger::Token,
+        Some(session::AuthenticatedBy::Bearer) => DeployTrigger::Api,
+    }
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct RollbackBody {
     deployment_id: Option<String>,
@@ -4176,6 +4264,7 @@ struct RollbackBody {
 )]
 async fn trigger_rollback(
     State(state): State<SharedState>,
+    authenticated: Option<axum::Extension<session::AuthenticatedBy>>,
     axum::extract::Path(name): axum::extract::Path<String>,
     Json(body): Json<RollbackBody>,
 ) -> impl IntoResponse {
@@ -4224,6 +4313,7 @@ async fn trigger_rollback(
 
     let app_id = app.id.clone();
     let to_id = body.deployment_id.clone();
+    let trigger = deploy_trigger(authenticated.as_deref());
     let deploy_lock = state.deploy_locks.for_app(&app.id);
 
     tokio::spawn(async move {
@@ -4238,6 +4328,7 @@ async fn trigger_rollback(
             &name,
             Some(&environment_id),
             to_id.as_deref(),
+            trigger,
         )
         .await
         {
@@ -4826,6 +4917,47 @@ async fn get_scale(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/apps/{name}/stats",
+    tag = "ps",
+    params(("name" = String, Path, description = "App name")),
+    responses((status = 200, description = "CPU and memory each running container uses now"))
+)]
+async fn get_app_stats(
+    State(state): State<SharedState>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> impl IntoResponse {
+    let app = match queries::get_app(&state.pool, &name).await {
+        Ok(app) => app,
+        Err(deku_core::error::DekuError::AppNotFound(_)) => {
+            return not_found(format!("app '{name}' not found")).into_response();
+        }
+        Err(e) => return internal_error(e).into_response(),
+    };
+    let containers = match queries::list_containers_for_app(&state.pool, &app.id).await {
+        Ok(containers) => containers,
+        Err(e) => return internal_error(e).into_response(),
+    };
+    // Docker takes a second over each reading, so they run together. A container that stops
+    // meanwhile has no reading and is left out.
+    let readings = futures::future::join_all(containers.into_iter().map(|container| {
+        let docker = state.docker.clone();
+        async move {
+            let usage = crate::container::usage(&docker, &container.id).await?;
+            Some(serde_json::json!({
+                "container_id": container.id,
+                "deployment_id": container.deployment_id,
+                "process_type": container.process_type,
+                "cpu_percent": usage.cpu_percent,
+                "memory_bytes": usage.memory_bytes,
+            }))
+        }
+    }))
+    .await;
+    Json(readings.into_iter().flatten().collect::<Vec<_>>()).into_response()
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct SetLimitsBody {
     /// Process type to scope the limit to; defaults to every process.
@@ -5283,6 +5415,7 @@ struct ArchiveDeployQuery {
 )]
 async fn deploy_archive(
     State(state): State<SharedState>,
+    authenticated: Option<axum::Extension<session::AuthenticatedBy>>,
     axum::extract::Path(name): axum::extract::Path<String>,
     Query(params): Query<ArchiveDeployQuery>,
     mut multipart: axum::extract::Multipart,
@@ -5386,6 +5519,7 @@ async fn deploy_archive(
         force_builder: params.builder,
         build_host: params.build_host,
         environment_id: Some(environment_id),
+        trigger: deploy_trigger(authenticated.as_deref()),
     };
 
     let pool = state.pool.clone();

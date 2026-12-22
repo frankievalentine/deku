@@ -56,7 +56,9 @@ pub async fn resolve_version_status(
 }
 
 async fn fetch_latest_release_version() -> Result<String> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()?;
     let response = client
         .get(GITHUB_LATEST_RELEASE_URL)
         .header(

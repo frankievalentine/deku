@@ -69,6 +69,18 @@ The installer checks every download against the release's `SHA256SUMS`. From v0.
 are also signed, and the installer refuses one whose signature is missing or does not match the
 Deku release key. Earlier releases install with a warning, checked against `SHA256SUMS` only.
 
+Update from the dashboard under **Settings, Version**, or on the host:
+
+```bash
+deku update --check   # only say whether a newer release is out
+deku update
+```
+
+Apps keep running while Deku restarts. The update checks the release the same way the installer
+does, waits for `dekud` to come up healthy, and puts the previous version and its database back if
+it does not. It will not start while a deploy is running. A version from before `deku update`
+existed is updated by running the installer again.
+
 Upgrading a host installed before these defaults changes some things on its own and leaves others
 to you:
 

@@ -9,6 +9,7 @@ Current release-facing `deku` command surface.
 
 - `deku setup`
 - `deku version`
+- `deku update [--check]`
 - `deku restart`
 - `deku dashboard`
 - `deku uninstall`
@@ -54,6 +55,11 @@ Current release-facing `deku` command surface.
 
 - `version` — print the current tagged Deku release version
 - `--version` / `-v` — print the same version string
+
+### `deku update`
+
+Installs the latest release and waits for it. `--check` only reports whether there is one. The
+previous version is put back if the new one does not start.
 
 ### `deku restart`
 
