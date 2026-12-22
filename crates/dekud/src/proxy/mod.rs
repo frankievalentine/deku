@@ -6,6 +6,8 @@ use anyhow::{Context, Result};
 use deku_core::types::Upstream;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+pub(crate) use reloader::pid_path;
 pub use reloader::{
     app_config_files, dump, ensure_app_config_include, loaded_config_files, missing_app_configs,
     reload, version, IncludeAction,

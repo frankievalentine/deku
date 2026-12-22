@@ -65,7 +65,7 @@ See [Backups](/backups/).
 
 ## Installs and upgrades
 
-The installer checks every download against the release's `SHA256SUMS`. From v0.2.1 on, releases
+The installer checks every download against the release's `SHA256SUMS`. From v0.3.0 on, releases
 are also signed, and the installer refuses one whose signature is missing or does not match the
 Deku release key. Earlier releases install with a warning, checked against `SHA256SUMS` only.
 
@@ -86,6 +86,7 @@ to you:
 
 | What | On upgrade |
 | --- | --- |
+| App domains | Angie now loads Deku's configuration, which its packages ignored before. Domains that showed Angie's welcome page start serving their app. An include you added yourself is left alone. |
 | Managed services | Moved onto the private `deku` network when `dekud` starts, on the same data volume. Linked apps get the new URL on their next deploy. |
 | App replicas | Keep their old port binding until the app is redeployed. `deku doctor` lists them. |
 | Dashboard binding | A config without `api_bind` keeps listening on every interface. Add `api_bind = "127.0.0.1"` and restart `dekud`. |
