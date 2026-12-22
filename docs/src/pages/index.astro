@@ -4,26 +4,26 @@ import '../styles/landing.css';
 
 const installCommand = 'curl -fsSL https://get-deku.vercel.app/install.sh | sudo bash';
 const github = 'https://github.com/frankievalentine/deku';
+const site = 'https://get-deku.vercel.app';
+const title = 'Deku: deploy apps to your own server';
+const summary =
+  'Deku gives your own server what a hosting platform gives you: one-command deploys, HTTPS, databases, backups and rollbacks.';
 
 const steps = [
   {
-    event: 'build',
     title: 'Build',
     copy: 'Deku builds your Dockerfile, or works out how to build the app when there is none.',
   },
   {
-    event: 'deploy.release',
-    title: 'Migrate',
+    title: 'Release',
     copy: 'Your release command runs next. If a migration fails, the deploy stops here.',
   },
   {
-    event: 'deploy.health_checking',
-    title: 'Check',
+    title: 'Health check',
     copy: 'Every new copy of the app has to answer its health check before it gets traffic.',
   },
   {
-    event: 'deploy.live',
-    title: 'Switch',
+    title: 'Live',
     copy: 'Traffic moves to the new version. The old one stays ready if you need to roll back.',
   },
 ];
@@ -61,6 +61,30 @@ const benefits = [
   },
 ];
 
+const templates = [
+  ['Next.js', 'nextjs'],
+  ['Nuxt', 'nuxt'],
+  ['Astro', 'astro'],
+  ['Vite + React', 'vite-react'],
+  ['Hono', 'hono'],
+  ['Express', 'node-express'],
+  ['Django', 'django'],
+  ['FastAPI', 'fastapi'],
+  ['Laravel', 'laravel'],
+];
+
+const goodFit = [
+  'You run a handful of apps and want one server bill instead of one per app.',
+  'You are a solo developer or a small team that is comfortable with SSH.',
+  'You want plain Docker containers you can inspect, not a black box.',
+];
+
+const poorFit = [
+  'Your apps have to survive the whole server going down. Deku runs on one server.',
+  'You need autoscaling, or one app spread across several servers.',
+  'You would rather not look after a Linux server at all.',
+];
+
 const consoleNotes = [
   ['Every step as it happens', 'See the build, the migration and the health check, with the output streaming underneath.'],
   ['The command for every button', 'Each action shows the CLI command that does the same thing, so you can script it later.'],
@@ -82,17 +106,19 @@ const defaults = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Deku: deploy apps to your own server</title>
-    <meta
-      name="description"
-      content="Deku gives your own server what a hosting platform gives you: one-command deploys, HTTPS, databases, backups and rollbacks."
-    />
+    <title>{title}</title>
+    <meta name="description" content={summary} />
+    <link rel="canonical" href={`${site}/`} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta property="og:title" content="Deku" />
-    <meta property="og:description" content="Deploy apps to your own server, with HTTPS, databases, backups and rollbacks built in." />
-    <meta property="og:image" content="https://get-deku.vercel.app/images/og-dashboard.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Deku" />
+    <meta property="og:url" content={`${site}/`} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={summary} />
+    <meta property="og:image" content={`${site}/images/og.png`} />
+    <meta property="og:image:alt" content="Ship to your own server. The Deku dashboard showing a running app." />
     <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="750" />
+    <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <script is:inline>
       // Follow the theme chosen in the docs; otherwise the system preference applies.
@@ -133,6 +159,9 @@ const defaults = [
             <button type="button" class="copy" data-copy="install-command">Copy</button>
             <span class="copy-status" role="status" aria-live="polite"></span>
           </div>
+          <p class="needs reveal" style="--i: 3">
+            Needs Ubuntu 22.04+ or Debian 11+, with <a href="https://docs.docker.com/engine/install/">Docker</a> already installed.
+          </p>
           <div class="actions reveal" style="--i: 4">
             <a class="btn btn-primary" href="/installation/">Install Deku</a>
             <a class="btn" href="/get-started/">Read the guide</a>
@@ -156,6 +185,30 @@ const defaults = [
 
       <section class="shot frame" aria-label="The Deku dashboard">
         <picture class="themed">
+          <source
+            srcset="/images/dashboard-app-phone-dark.webp"
+            media="(max-width: 640px) and (prefers-color-scheme: dark)"
+            width="780"
+            height="1120"
+          />
+          <source
+            srcset="/images/dashboard-app-phone-light.webp"
+            media="(max-width: 640px)"
+            width="780"
+            height="1120"
+          />
+          <source
+            srcset="/images/dashboard-app-tablet-dark.webp"
+            media="(max-width: 999px) and (prefers-color-scheme: dark)"
+            width="1536"
+            height="1240"
+          />
+          <source
+            srcset="/images/dashboard-app-tablet-light.webp"
+            media="(max-width: 999px)"
+            width="1536"
+            height="1240"
+          />
           <source srcset="/images/dashboard-app-dark.webp" media="(prefers-color-scheme: dark)" />
           <img
             src="/images/dashboard-app-light.webp"
@@ -164,8 +217,6 @@ const defaults = [
             height="1500"
             fetchpriority="high"
             decoding="async"
-            data-light="/images/dashboard-app-light.webp"
-            data-dark="/images/dashboard-app-dark.webp"
           />
         </picture>
       </section>
@@ -194,10 +245,10 @@ const defaults = [
       <section class="flow frame" aria-labelledby="flow-title">
         <div class="section-head">
           <p class="eyebrow">How a deploy works</p>
-          <h2 id="flow-title">A broken deploy never reaches your users.</h2>
+          <h2 id="flow-title">A failed deploy never reaches your users.</h2>
           <p class="section-copy">
-            Your current version keeps serving until the new one has passed every step. If any step
-            fails, nothing changes.
+            Your current version keeps serving until the new one has passed every step. If a step
+            fails, traffic stays where it is. Migrations that already ran are not undone.
           </p>
         </div>
         <ol class="steps">
@@ -205,9 +256,10 @@ const defaults = [
             steps.map((step, index) => (
               <li class="step">
                 <span class="step-index">{String(index + 1).padStart(2, '0')}</span>
-                <code class="step-event">{step.event}</code>
-                <h3>{step.title}</h3>
-                <p>{step.copy}</p>
+                <div>
+                  <h3>{step.title}</h3>
+                  <p>{step.copy}</p>
+                </div>
               </li>
             ))
           }
@@ -224,6 +276,30 @@ const defaults = [
           </p>
         </div>
         <picture class="themed console-shot">
+          <source
+            srcset="/images/dashboard-deploy-phone-dark.webp"
+            media="(max-width: 640px) and (prefers-color-scheme: dark)"
+            width="780"
+            height="1120"
+          />
+          <source
+            srcset="/images/dashboard-deploy-phone-light.webp"
+            media="(max-width: 640px)"
+            width="780"
+            height="1120"
+          />
+          <source
+            srcset="/images/dashboard-deploy-tablet-dark.webp"
+            media="(max-width: 999px) and (prefers-color-scheme: dark)"
+            width="1536"
+            height="1240"
+          />
+          <source
+            srcset="/images/dashboard-deploy-tablet-light.webp"
+            media="(max-width: 999px)"
+            width="1536"
+            height="1240"
+          />
           <source srcset="/images/dashboard-deploy-dark.webp" media="(prefers-color-scheme: dark)" />
           <img
             src="/images/dashboard-deploy-light.webp"
@@ -232,8 +308,6 @@ const defaults = [
             height="1500"
             loading="lazy"
             decoding="async"
-            data-light="/images/dashboard-deploy-light.webp"
-            data-dark="/images/dashboard-deploy-dark.webp"
           />
         </picture>
         <ul class="console-notes">
@@ -246,6 +320,61 @@ const defaults = [
             ))
           }
         </ul>
+      </section>
+
+      <section class="begin frame" aria-labelledby="begin-title">
+        <div class="section-head">
+          <p class="eyebrow">Your first deploy</p>
+          <h2 id="begin-title">Start from a template, or hand it to your agent.</h2>
+        </div>
+        <div class="begin-grid">
+          <div class="begin-part">
+            <h3>Templates that already work</h3>
+            <p>
+              Each one has a build, a port and a health check set up for Deku. Copy one from the
+              repo and deploy it as it is.
+            </p>
+            <ul class="template-list">
+              {
+                templates.map(([name, dir]) => (
+                  <li>
+                    <a href={`${github}/tree/main/templates/${dir}`}>{name}</a>
+                  </li>
+                ))
+              }
+            </ul>
+            <a class="more" href="/app-templates/">Compare the templates</a>
+          </div>
+          <div class="begin-part">
+            <h3>Ready for coding agents</h3>
+            <p>
+              Agents such as Claude Code and Codex can deploy, read the logs and roll back with the
+              same CLI you use. If a deploy fails, the output names the step that broke.
+            </p>
+            <p>
+              Copy the ready-made <code>AGENTS.md</code> into your project. It tells an agent which
+              commands to use, and which to leave to you.
+            </p>
+            <a class="more" href="/agents/">Get the AGENTS.md file</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="fit frame" aria-labelledby="fit-title">
+        <div class="section-head">
+          <p class="eyebrow">Is it for you?</p>
+          <h2 id="fit-title">Built for one server and a small team.</h2>
+        </div>
+        <div class="fit-grid">
+          <div>
+            <h3>A good fit when</h3>
+            <ul>{goodFit.map((line) => <li>{line}</li>)}</ul>
+          </div>
+          <div>
+            <h3>Look elsewhere when</h3>
+            <ul>{poorFit.map((line) => <li>{line}</li>)}</ul>
+          </div>
+        </div>
       </section>
 
       <section class="defaults frame" aria-labelledby="defaults-title">
@@ -271,10 +400,11 @@ const defaults = [
       <section class="start frame" aria-labelledby="start-title">
         <div>
           <p class="eyebrow">Requirements</p>
-          <h2 id="start-title">All you need is a Linux server.</h2>
+          <h2 id="start-title">All you need is a Linux server with Docker.</h2>
           <p class="section-copy">
-            Ubuntu 22.04 or later, or Debian 11 or later, with Docker Engine 24+, 512 MB of memory and
-            root access. One command installs everything else.
+            Ubuntu 22.04 or later, or Debian 11 or later, with <a href="https://docs.docker.com/engine/install/">Docker Engine 24+</a>, 512 MB of memory and
+            root access. One command installs everything else, and <code>deku update</code> keeps it
+            current.
           </p>
         </div>
         <div class="start-actions">
@@ -321,10 +451,11 @@ const defaults = [
       // An explicit theme from the docs overrides the system preference for the screenshots too.
       const theme = document.documentElement.dataset.theme;
       if (theme === 'light' || theme === 'dark') {
+        const themed = (path: string) => path.replace(/-(light|dark)\.webp$/, `-${theme}.webp`);
         for (const picture of document.querySelectorAll('picture.themed')) {
-          const image = picture.querySelector<HTMLImageElement>('img');
-          picture.querySelector('source')?.remove();
-          if (image) image.src = image.dataset[theme] ?? image.src;
+          for (const source of picture.querySelectorAll('source')) source.srcset = themed(source.srcset);
+          const image = picture.querySelector('img');
+          if (image) image.src = themed(image.src);
         }
       }
     </script>

@@ -10,6 +10,7 @@
 
 html {
   color-scheme: light dark;
+  scroll-padding-top: 76px;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -38,6 +39,11 @@ body {
 
 a {
   color: inherit;
+}
+
+/* Browsers give `code` its own font, so it does not inherit one from `pre`. */
+code {
+  font-family: var(--deku-font-mono);
 }
 
 img {
@@ -272,11 +278,9 @@ h3 {
 .install code {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-family: var(--deku-font-mono);
   font-size: 0.875rem;
-  scrollbar-width: thin;
 }
 
 .install code::before {
@@ -286,7 +290,7 @@ h3 {
 
 .copy {
   flex: none;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 14px;
   border: 1px solid var(--deku-rule-strong);
   border-radius: 8px;
@@ -308,6 +312,23 @@ h3 {
   clip-path: inset(50%);
 }
 
+/* Docker is the one thing the installer does not bring, so say so beside the command. */
+.needs {
+  margin: 12px 0 0;
+  font-size: 0.875rem;
+  color: var(--deku-ink-soft);
+}
+
+.needs a,
+.section-copy a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.needs + .actions {
+  margin-top: 24px;
+}
+
 /* ── Terminal ────────────────────────────────────────────────────────────── */
 
 .terminal {
@@ -316,10 +337,16 @@ h3 {
   background: var(--deku-terminal);
   color: var(--deku-terminal-ink);
   box-shadow:
-    0 0 0 1px oklch(0.2 0.01 95 / 0.25),
+    0 0 0 1px var(--deku-terminal-edge),
     0 30px 60px -30px oklch(0.2 0.02 95 / 0.55);
   overflow: hidden;
   transform: rotate(-0.6deg);
+}
+
+@media (max-width: 999px) {
+  .terminal {
+    max-width: 560px;
+  }
 }
 
 .terminal-bar {
@@ -346,7 +373,7 @@ h3 {
 }
 
 .t-prompt {
-  color: var(--deku-signal);
+  color: oklch(0.7 0.17 40);
   user-select: none;
 }
 
@@ -422,12 +449,22 @@ h3 {
 /* ── Sections ────────────────────────────────────────────────────────────── */
 
 .console,
+.begin,
+.fit,
 .flow,
 .benefits,
 .defaults,
 .start {
   padding-block: clamp(56px, 8vw, 104px);
   border-top: 1px solid var(--deku-rule);
+}
+
+/* Text-only sections need less air than the ones around a screenshot. */
+.begin,
+.fit,
+.defaults,
+.start {
+  padding-block: clamp(48px, 6vw, 80px);
 }
 
 .section-head {
@@ -493,15 +530,17 @@ h3 {
   font-size: 2.5rem;
   line-height: 1;
   letter-spacing: -0.04em;
-  color: var(--deku-rule-strong);
+  color: var(--deku-numeral);
 }
 
-.step-event {
-  display: inline-block;
-  margin: 18px 0 10px;
-  font-family: var(--deku-font-mono);
-  font-size: 0.8125rem;
-  color: var(--deku-signal-ink);
+.step h3 {
+  margin-top: 18px;
+}
+
+@media (max-width: 640px) {
+  .step h3 {
+    margin-top: 0;
+  }
 }
 
 .step p {
@@ -516,6 +555,7 @@ h3 {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 40px 48px;
 }
 
@@ -548,14 +588,103 @@ h3 {
   margin-top: auto;
   align-self: flex-start;
   max-width: 100%;
-  overflow-x: auto;
   padding: 6px 10px;
   border: 1px dashed var(--deku-rule-strong);
   border-radius: 6px;
   font-family: var(--deku-font-mono);
   font-size: 0.8125rem;
   color: var(--deku-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* ── First deploy and fit ───────────────────────────────────────────────── */
+
+.begin-grid,
+.fit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 48px 64px;
+}
+
+@media (min-width: 900px) {
+  .begin-grid,
+  .fit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.begin-part,
+.fit-grid > div {
+  padding-top: 20px;
+  border-top: 2px solid var(--deku-ink);
+}
+
+.begin-part p {
+  margin: 10px 0 0;
+  max-width: 54ch;
+  color: var(--deku-ink-soft);
+  text-wrap: pretty;
+}
+
+.begin-part code,
+.start code {
+  font-size: 0.9em;
+  color: var(--deku-ink);
+}
+
+.template-list {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.template-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--deku-rule-strong);
+  border-radius: 8px;
+  background: var(--deku-paper-raised);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.template-list a:hover {
+  border-color: var(--deku-ink);
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin-top: 16px;
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+.more:hover {
+  color: var(--deku-signal-ink);
+}
+
+.start code {
   white-space: nowrap;
+}
+
+.fit-grid ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.fit-grid li {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--deku-rule);
+  color: var(--deku-ink-soft);
 }
 
 .default-list {
@@ -589,6 +718,7 @@ h3 {
 
 .default-list p {
   margin: 4px 0 0;
+  text-wrap: pretty;
   color: var(--deku-ink-soft);
 }
 
@@ -680,8 +810,29 @@ h3 {
     display: none;
   }
 
+  /* The dashboard capture right below shows the same thing, and it is readable at this size. */
   .terminal {
-    transform: none;
+    display: none;
+  }
+
+  /* Phones get the page's facts in fewer screens: the numbers move beside the steps, and only the
+     first benefit keeps the heavy rule. */
+  .step {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    padding-block: 20px;
+  }
+
+  .step-index {
+    font-size: 1.75rem;
+  }
+
+  .benefit-grid {
+    gap: 28px;
+  }
+
+  .benefit:not(:first-child) {
+    border-top: 1px solid var(--deku-rule);
   }
 }
 

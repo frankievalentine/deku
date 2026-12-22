@@ -14,7 +14,7 @@ Deku turns a Linux server into your own hosting platform. Deploy with one comman
 ## Why Deku
 
 - **Deploy the way you already work.** Send a project folder, a Docker image, or `git push`. Deku builds it with your Dockerfile, or works out how to build it when there is none, then starts it and serves it on your domain.
-- **A broken deploy never reaches your users.** Your release command runs migrations first, and every new replica must pass its health check before it gets traffic. If any step fails, the current version keeps serving.
+- **A failed deploy never reaches your users.** Your release command runs migrations first, and every new replica must pass its health check before it gets traffic. If any step fails, the current version keeps serving. Migrations that already ran are not undone.
 - **Undo a bad release with one command.** Every deploy is kept, and `deku deploy rollback` puts the previous version back.
 - **HTTPS without the busywork.** Add a domain and point it at your server: Deku checks that it reaches the server, gets a Let's Encrypt certificate for it, and keeps it renewed. With a Cloudflare token, one wildcard certificate also covers every staging and preview address. Redirects, maintenance pages, and password or forward auth are settings, not config files.
 - **Databases in one command.** Run Postgres, MySQL, MariaDB, Redis or MongoDB next to your app. Linking one gives the app its connection URL.
@@ -180,4 +180,4 @@ The dashboard build output lives in `dashboard/dist`. Packaged installs consume 
 
 ## License
 
-MIT
+[MIT](LICENSE)
