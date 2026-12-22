@@ -449,7 +449,7 @@ impl Builder for RailpackBuilder {
         &self,
         ctx: &BuildContext,
         deku_toml: Option<&DekuToml>,
-        _docker: &Docker,
+        docker: &Docker,
         events: &EventSender,
         image_tag: &str,
     ) -> Result<BuiltImage> {
@@ -543,7 +543,7 @@ impl Builder for RailpackBuilder {
         Ok(BuiltImage {
             tag: image_tag.to_string(),
             exposed_ports,
-            procfile: vec![],
+            procfile: extract_procfile(docker, image_tag).await?,
         })
     }
 }

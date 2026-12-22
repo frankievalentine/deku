@@ -4260,7 +4260,11 @@ struct RollbackBody {
     tag = "deploy",
     params(("name" = String, Path, description = "App name")),
     request_body = RollbackBody,
-    responses((status = 202, description = "Roll back to a previous deployment"))
+    responses(
+        (status = 202, description = "Rollback started"),
+        (status = 400, description = "Nothing to roll back to"),
+        (status = 404, description = "App or deployment not found")
+    )
 )]
 async fn trigger_rollback(
     State(state): State<SharedState>,
@@ -4288,27 +4292,29 @@ async fn trigger_rollback(
             Err(response) => return response.into_response(),
         };
 
-    // An explicit target must belong to the environment being rolled back.
-    // Checked here so the caller hears about it, instead of the spawned job
+    // Find the target here so the caller hears that there is none, instead of the spawned job
     // rejecting it after the response has already said the rollback started.
     if let Some(target_id) = body.deployment_id.as_deref() {
-        match queries::get_deployment(&state.pool, target_id).await {
-            Ok(target) => {
-                let target_environment =
-                    queries::get_deployment_environment_id(&state.pool, &target.id)
-                        .await
-                        .unwrap_or(None);
-                if target_environment.as_deref() != Some(environment_id.as_str()) {
-                    return bad_request(format!(
-                        "deployment {target_id} does not belong to that environment"
-                    ))
-                    .into_response();
-                }
-            }
-            Err(_) => {
-                return not_found(format!("deployment '{target_id}' not found")).into_response();
-            }
+        if queries::get_deployment(&state.pool, target_id)
+            .await
+            .is_err()
+        {
+            return not_found(format!("deployment '{target_id}' not found")).into_response();
         }
+    }
+    let environment = match queries::get_environment_by_id(&state.pool, &environment_id).await {
+        Ok(environment) => environment,
+        Err(e) => return internal_error(e).into_response(),
+    };
+    if let Err(e) = crate::deploy::resolve_rollback_target(
+        &state.pool,
+        &app.id,
+        &environment,
+        body.deployment_id.as_deref(),
+    )
+    .await
+    {
+        return bad_request(e).into_response();
     }
 
     let app_id = app.id.clone();

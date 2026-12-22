@@ -405,25 +405,51 @@ pub async fn get_latest_deployment_in_environment(
     Ok(dep)
 }
 
-/// The deployment before `exclude_id` within one environment.
-pub async fn get_previous_deployment_in_environment(
+/// The release a rollback returns to: the newest live deployment of the environment that runs a
+/// different image than `current`. Failed deployments never served, and a redeploy of the current
+/// image would change nothing. The dashboard's `rollbackTarget` follows the same rule.
+pub async fn get_rollback_target(
     pool: &SqlitePool,
     app_id: &str,
     environment_id: &str,
-    exclude_id: &str,
+    current: &Deployment,
 ) -> Result<Option<Deployment>> {
     let dep = sqlx::query_as::<_, Deployment>(
         "SELECT id, app_id, status, builder, image_tag, created_at, finished_at \
          FROM deployments \
-         WHERE app_id = ?1 AND environment_id = ?2 AND id != ?3 \
+         WHERE app_id = ?1 AND environment_id = ?2 AND id != ?3 AND status = 'live' \
+           AND image_tag IS NOT NULL AND image_tag IS NOT ?4 \
          ORDER BY created_at DESC LIMIT 1",
     )
     .bind(app_id)
     .bind(environment_id)
-    .bind(exclude_id)
+    .bind(&current.id)
+    .bind(&current.image_tag)
     .fetch_optional(pool)
     .await?;
     Ok(dep)
+}
+
+/// Mark every release a rollback to `target_id` undid: the live ones deployed after it that run a
+/// different image. Leaving any of them live would make the next rollback go forward again.
+pub async fn mark_rolled_back_since(
+    pool: &SqlitePool,
+    app_id: &str,
+    environment_id: &str,
+    target_id: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE deployments SET status = 'rolled_back' \
+         WHERE app_id = ?1 AND environment_id = ?2 AND status = 'live' \
+           AND created_at > (SELECT created_at FROM deployments WHERE id = ?3) \
+           AND image_tag IS NOT (SELECT image_tag FROM deployments WHERE id = ?3)",
+    )
+    .bind(app_id)
+    .bind(environment_id)
+    .bind(target_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn list_deployments(pool: &SqlitePool, app_id: &str) -> Result<Vec<Deployment>> {
@@ -3269,14 +3295,23 @@ mod upstream_port_tests {
         .await
         .expect("insert newer production deployment");
 
-        let previous = super::get_previous_deployment_in_environment(
+        let current = |environment: String| {
+            let pool = pool.clone();
+            async move {
+                super::get_latest_deployment_in_environment(&pool, "app-1", &environment)
+                    .await
+                    .expect("latest")
+                    .expect("a live deployment")
+            }
+        };
+        let previous = super::get_rollback_target(
             &pool,
             "app-1",
             &production,
-            "dep-prod-2",
+            &current(production.clone()).await,
         )
         .await
-        .expect("previous")
+        .expect("target")
         .expect("a previous production deployment");
         assert_eq!(
             previous.id, "dep-prod-1",
@@ -3286,9 +3321,9 @@ mod upstream_port_tests {
         // Staging holds a single deployment, so it has nothing to step back to.
         // Production's deployments must not fill that gap.
         let staging_previous =
-            super::get_previous_deployment_in_environment(&pool, "app-1", &staging, "dep-staging")
+            super::get_rollback_target(&pool, "app-1", &staging, &current(staging.clone()).await)
                 .await
-                .expect("previous");
+                .expect("target");
         assert!(
             staging_previous.is_none(),
             "a staging rollback must not reach into production's history"
@@ -3299,6 +3334,57 @@ mod upstream_port_tests {
             .expect("latest")
             .expect("a live production deployment");
         assert_eq!(latest.id, "dep-prod-2");
+    }
+
+    #[tokio::test]
+    async fn repeated_rollbacks_skip_failures_and_keep_stepping_back() {
+        let pool = test_pool().await;
+        let production = insert_app(&pool, "app-1", "one", "v1").await;
+        let start = chrono::Utc::now();
+        let insert = |id: &'static str, status: &'static str, image: Option<&'static str>, at| {
+            let (pool, production) = (pool.clone(), production.clone());
+            async move {
+                sqlx::query(
+                    "INSERT INTO deployments (id, app_id, environment_id, status, builder, image_tag, created_at) \
+                     VALUES (?1, 'app-1', ?2, ?3, 'dockerfile', ?4, ?5)",
+                )
+                .bind(id)
+                .bind(&production)
+                .bind(status)
+                .bind(image)
+                .bind((start + chrono::Duration::seconds(at)).to_rfc3339())
+                .execute(&pool)
+                .await
+                .expect("insert deployment");
+            }
+        };
+        let target = || async {
+            let current = super::get_latest_deployment_in_environment(&pool, "app-1", &production)
+                .await
+                .expect("latest")
+                .expect("a live deployment");
+            super::get_rollback_target(&pool, "app-1", &production, &current)
+                .await
+                .expect("target")
+                .map(|deployment| deployment.id)
+        };
+
+        insert("v2", "live", Some("deku/x:v2"), 10).await;
+        insert("v3", "live", Some("deku/x:v3"), 20).await;
+        insert("failed-build", "failed", None, 30).await;
+        insert("failed-check", "failed", Some("deku/x:bad"), 40).await;
+        assert_eq!(target().await.as_deref(), Some("v2"));
+
+        // Rolling back deploys the old image again, as a new deployment.
+        insert("v2-again", "live", Some("deku/x:v2"), 50).await;
+        super::mark_rolled_back_since(&pool, "app-1", &production, "v2")
+            .await
+            .expect("mark");
+        assert_eq!(
+            target().await.as_deref(),
+            Some("v1"),
+            "a second rollback goes further back, not forward to v3"
+        );
     }
 
     #[tokio::test]
