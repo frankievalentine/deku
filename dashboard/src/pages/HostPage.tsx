@@ -11,22 +11,26 @@ import {
   Dot,
   Field,
   Input,
+  LoadError,
   Row,
   Section,
+  useTitle,
 } from '../components/ui';
 import { useAction } from '../lib/actions';
-import { relative, useNow } from '../lib/format';
+import { absolute, relative, useNow } from '../lib/format';
 import { q } from '../lib/queries';
 import type { DoctorCheck } from '../lib/types';
 
 const SEVERITY: Record<DoctorCheck['status'], number> = { fail: 0, warn: 1, pass: 2 };
 
 export function HostPage() {
+  useTitle('Host');
   const checks = useQuery(q.checks());
   const host = useQuery(q.host());
   const events = useQuery(q.events());
   const now = useNow();
   const [showPassing, setShowPassing] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   const sorted = (checks.data ?? [])
     .slice()
@@ -53,7 +57,7 @@ export function HostPage() {
             )}
           </p>
         </div>
-        <Cli className="ml-auto" command="deku doctor" />
+        <Cli className="sm:ml-auto" command="deku doctor" />
       </header>
 
       <div className="grid gap-x-10 gap-y-10 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -61,12 +65,18 @@ export function HostPage() {
           <Section
             title="Checks"
             meta={
-              issues.length === 0
-                ? 'all passing'
-                : `${issues.length} need attention · ${passing.length} passing`
+              !checks.isSuccess
+                ? undefined
+                : issues.length === 0
+                  ? 'all passing'
+                  : `${issues.length} ${issues.length === 1 ? 'needs' : 'need'} attention · ${passing.length} passing`
             }
           >
-            {issues.length === 0 ? (
+            {checks.isError ? (
+              <LoadError what="the checks" onRetry={() => void checks.refetch()} />
+            ) : checks.isPending ? (
+              <p className="py-2 text-ink-2">Running the checks</p>
+            ) : issues.length === 0 ? (
               <p className="flex items-center gap-2 py-2 text-ink-2">
                 <Check className="size-4 text-ok" /> Every check passes.
               </p>
@@ -78,7 +88,7 @@ export function HostPage() {
                       <Dot tone={CHECK_TONE[check.status]} />
                       <h3 className="font-medium">{check.name}</h3>
                       <span
-                        className={`ml-auto font-mono text-[11px] uppercase ${check.status === 'fail' ? 'text-bad' : 'text-warn'}`}
+                        className={`ml-auto font-mono text-[12px] uppercase ${check.status === 'fail' ? 'text-bad' : 'text-warn-ink'}`}
                       >
                         {check.status === 'fail' ? 'failing' : 'warning'}
                       </span>
@@ -86,30 +96,34 @@ export function HostPage() {
                     <p className="mt-1.5 pl-[17px] text-ink-2">{check.detail}</p>
                     {check.fix ? <p className="mt-1 pl-[17px] text-ink">{check.fix}</p> : null}
                     {check.command ? (
-                      <Cli className="mt-2.5 ml-[17px]" command={check.command} />
+                      <Cli className="mt-2.5 sm:ml-[17px]" command={check.command} />
                     ) : null}
                   </li>
                 ))}
               </ul>
             )}
-            <button
-              type="button"
-              onClick={() => setShowPassing((value) => !value)}
-              aria-expanded={showPassing}
-              className="mt-3 text-[12.5px] text-ink-3 hover:text-ink"
-            >
-              {showPassing ? 'Hide' : 'Show'} {passing.length} passing checks
-            </button>
+            {passing.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowPassing((value) => !value)}
+                aria-expanded={showPassing}
+                className="mt-3 inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
+              >
+                {showPassing ? 'Hide' : 'Show'} {passing.length} passing checks
+              </button>
+            ) : null}
             {showPassing ? (
               <ul className="mt-2 border-t border-line">
                 {passing.map((check) => (
                   <li
                     key={check.id}
-                    className="flex items-center gap-2.5 border-b border-line py-2 text-[13px]"
+                    className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5 border-b border-line py-2 text-[13px] sm:grid-cols-[auto_180px_minmax(0,1fr)]"
                   >
                     <Dot tone="ok" />
-                    <span className="w-[180px] shrink-0">{check.name}</span>
-                    <span className="min-w-0 truncate text-ink-3">{check.detail}</span>
+                    <span>{check.name}</span>
+                    <span className="min-w-0 break-words text-ink-3 max-sm:col-start-2">
+                      {check.detail}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -120,23 +134,17 @@ export function HostPage() {
 
           <Section title="Activity">
             <ul className="flex flex-col">
-              {(events.data ?? []).map((event) => (
+              {(events.data ?? []).slice(0, showAll ? undefined : 12).map((event) => (
                 <li
                   key={event.id}
-                  className="flex items-baseline gap-3 border-b border-line py-2 text-[13px] last:border-b-0"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 border-b border-line py-2 text-[13px] last:border-b-0"
                 >
-                  <span className="w-[68px] shrink-0 text-[12px] text-ink-3">
-                    {relative(event.created_at, now)}
-                  </span>
-                  <span className="w-[170px] shrink-0 truncate font-mono text-[12px] text-ink-2">
-                    {event.kind}
-                  </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 break-words">
                     {event.app ? (
                       <Link
                         to="/apps/$app"
                         params={{ app: event.app }}
-                        className="font-mono font-medium hover:underline"
+                        className="inline-flex min-h-[24px] items-center font-mono font-medium hover:underline"
                       >
                         {event.app}
                       </Link>
@@ -144,9 +152,28 @@ export function HostPage() {
                     {event.app ? ' ' : null}
                     <span className="text-ink-2">{event.message}</span>
                   </span>
+                  <span
+                    className="text-[12px] whitespace-nowrap text-ink-3"
+                    title={`${absolute(event.created_at)}, ${event.kind}`}
+                  >
+                    {relative(event.created_at, now)}
+                  </span>
                 </li>
               ))}
+              {events.isSuccess && events.data.length === 0 ? (
+                <li className="py-2 text-ink-2">Deploys and changes will be listed here.</li>
+              ) : null}
             </ul>
+            {(events.data?.length ?? 0) > 12 ? (
+              <button
+                type="button"
+                onClick={() => setShowAll((value) => !value)}
+                aria-expanded={showAll}
+                className="mt-2 inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
+              >
+                {showAll ? 'Show less' : `Show all ${events.data?.length}`}
+              </button>
+            ) : null}
           </Section>
         </div>
 
@@ -185,55 +212,62 @@ function Routing() {
   return (
     <Section
       title="Routing"
-      meta={`${list.length} hostnames`}
+      meta={
+        routes.isSuccess
+          ? list.length === 1
+            ? '1 hostname'
+            : `${list.length} hostnames`
+          : undefined
+      }
       actions={<Cli command="deku checks routing" />}
     >
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-[13px]">
-          <thead>
-            <tr className="font-mono text-[10.5px] tracking-[0.08em] text-ink-3 uppercase">
-              <th className="py-2 pr-4 font-normal">Hostname</th>
-              <th className="py-2 pr-4 font-normal">App</th>
-              <th className="py-2 pr-4 font-normal">Upstreams</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((route) => (
-              <tr key={route.hostname} className="border-t border-line align-top">
-                <td className="py-2 pr-4">
-                  <span className="flex items-center gap-2">
-                    {route.tls === 'active' ? (
-                      <Lock className="size-3.5 shrink-0 text-ok" aria-label="HTTPS" />
-                    ) : (
-                      <LockOpen className="size-3.5 shrink-0 text-ink-3" aria-label="HTTP only" />
-                    )}
-                    <span className="truncate">{route.hostname}</span>
-                  </span>
-                </td>
-                <td className="py-2 pr-4">
-                  <Link
-                    to="/apps/$app"
-                    params={{ app: route.app }}
-                    className="font-mono hover:underline"
-                  >
-                    {route.app}
-                  </Link>
-                  {route.environment !== 'production' ? (
-                    <span className="ml-1.5 text-[12px] text-ink-3">{route.environment}</span>
-                  ) : null}
-                </td>
-                <td className="py-2 pr-4 font-mono text-[12px] text-ink-2">
-                  {route.upstreams.length === 0 ? (
-                    <span className="text-warn">none running</span>
+      <table className="w-full text-left text-[13px] max-sm:block">
+        <thead className="max-sm:sr-only">
+          <tr className="font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase">
+            <th className="py-2 pr-4 font-normal">Hostname</th>
+            <th className="py-2 pr-4 font-normal">App</th>
+            <th className="py-2 pr-4 font-normal">Upstreams</th>
+          </tr>
+        </thead>
+        <tbody className="max-sm:block">
+          {list.map((route) => (
+            <tr
+              key={route.hostname}
+              className="border-t border-line align-top max-sm:block max-sm:py-2 max-sm:first:border-t-0"
+            >
+              <td className="py-2 pr-4 max-sm:block max-sm:py-0.5">
+                <span className="flex items-center gap-2">
+                  {route.tls === 'active' ? (
+                    <Lock className="size-3.5 shrink-0 text-ok" aria-label="HTTPS" />
                   ) : (
-                    route.upstreams.join(', ')
+                    <LockOpen className="size-3.5 shrink-0 text-ink-3" aria-label="HTTP only" />
                   )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  <span className="min-w-0 break-all">{route.hostname}</span>
+                </span>
+              </td>
+              <td className="py-2 pr-4 max-sm:block max-sm:py-0.5">
+                <Link
+                  to="/apps/$app"
+                  params={{ app: route.app }}
+                  className="inline-flex min-h-[24px] items-center font-mono hover:underline"
+                >
+                  {route.app}
+                </Link>
+                {route.environment !== 'production' ? (
+                  <span className="ml-1.5 text-[12px] text-ink-3">{route.environment}</span>
+                ) : null}
+              </td>
+              <td className="py-2 pr-4 break-words max-sm:block max-sm:py-0.5 font-mono text-[12px] text-ink-2">
+                {route.upstreams.length === 0 ? (
+                  <span className="text-warn-ink">none running</span>
+                ) : (
+                  route.upstreams.join(', ')
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Section>
   );
 }

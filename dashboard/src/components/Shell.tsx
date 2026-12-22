@@ -10,16 +10,24 @@ import {
   Server,
   Settings,
   Sun,
+  Unplug,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { client } from '../api/client';
 import { SIGNED_OUT_EVENT } from '../api/http';
 import { setPrefs, type ThemeMode, usePrefs } from '../lib/prefs';
 import { q, useHostEvents } from '../lib/queries';
 import { CommandPalette, openPalette } from './CommandPalette';
 import { SignIn } from './SignIn';
-import { Dot, Kbd, Toaster } from './ui';
+import { appHealth, Dot, Kbd, Toaster } from './ui';
 
 export function Shell() {
   const session = useQuery({ queryKey: ['session'], queryFn: client.session, retry: false });
@@ -51,9 +59,29 @@ function SignedInShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
-  // A navigation closes the mobile menu.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not an input
-  useEffect(() => setMenuOpen(false), [pathname]);
+  const main = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const shownPath = useRef(pathname);
+
+  // A navigation closes the mobile menu and moves focus to the new page, so a keyboard or screen
+  // reader user carries on from there instead of from a link that is gone.
+  useEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    setMenuOpen(false);
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   return (
     <div className="min-h-dvh bg-bg text-ink lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
@@ -64,8 +92,8 @@ function SignedInShell() {
         Skip to content
       </a>
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[264px] border-r border-line bg-bg transition-transform lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-auto lg:translate-x-0 ${
-          menuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-40 w-[264px] max-w-[85vw] border-r border-line bg-bg transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none lg:visible lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-auto lg:max-w-none lg:translate-x-0 ${
+          menuOpen ? 'visible translate-x-0 shadow-2xl' : 'invisible -translate-x-full'
         }`}
       >
         <Sidebar onClose={() => setMenuOpen(false)} />
@@ -80,8 +108,14 @@ function SignedInShell() {
       ) : null}
 
       <div className="flex min-w-0 flex-col">
-        <TopBar onMenu={() => setMenuOpen(true)} />
-        <main id="main" className="min-w-0 flex-1 px-4 pt-5 pb-16 sm:px-6 lg:px-8">
+        <TopBar menuButton={menuButton} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
+        <Disconnected />
+        <main
+          id="main"
+          ref={main}
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-4 pt-5 pb-16 outline-none sm:px-6 lg:px-8"
+        >
           <Outlet />
         </main>
       </div>
@@ -91,11 +125,38 @@ function SignedInShell() {
   );
 }
 
+/** Shown once updates have been down long enough not to be a reload or a page switch. */
+function Disconnected() {
+  const live = useSyncExternalStore(client.watchLive, client.isLive);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (live) {
+      setShown(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShown(document.visibilityState === 'visible'), 4000);
+    return () => window.clearTimeout(timer);
+  }, [live]);
+  return (
+    <div role="status">
+      {shown ? (
+        <p className="flex items-start gap-2.5 border-b border-warn/40 bg-warn/[0.1] px-4 py-2.5 text-[13px] sm:px-6 lg:px-8">
+          <Unplug aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-ink" />
+          <span>
+            <strong className="font-semibold">Lost the connection to dekud.</strong> This page may
+            be out of date. It reconnects by itself; your apps keep running either way.
+          </span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Wordmark() {
   return (
     <Link
       to="/"
-      className="font-display inline-flex items-baseline text-[21px] leading-none text-ink lowercase"
+      className="font-display inline-flex min-h-[24px] items-baseline text-[21px] leading-none text-ink lowercase"
     >
       deku
       <span
@@ -123,7 +184,7 @@ function NavItem({
     <Link
       to={to}
       activeOptions={{ exact: to === '/', includeSearch: false }}
-      className="rounded-ui group flex h-8 items-center gap-2.5 px-2 text-[13px] text-ink-2 hover:bg-sunk hover:text-ink data-[status=active]:bg-sunk data-[status=active]:font-medium data-[status=active]:text-ink"
+      className="rounded-ui group flex h-8 items-center gap-2.5 px-2 pointer-coarse:h-10 text-[13px] text-ink-2 hover:bg-sunk hover:text-ink data-[status=active]:bg-sunk data-[status=active]:font-medium data-[status=active]:text-ink"
     >
       <span className="text-ink-3 group-data-[status=active]:text-ink">{icon}</span>
       <span className="flex-1">{label}</span>
@@ -151,7 +212,7 @@ function Sidebar({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           aria-label="Close menu"
-          className="text-ink-3 lg:hidden"
+          className="rounded-ui -mr-2.5 inline-flex size-9 items-center justify-center text-ink-3 hover:bg-sunk lg:hidden"
           onClick={onClose}
         >
           <X className="size-4" />
@@ -173,8 +234,9 @@ function Sidebar({ onClose }: { onClose: () => void }) {
           shortcut="G H"
           badge={
             attention > 0 ? (
-              <span className={`font-mono text-[11px] ${failing ? 'text-bad' : 'text-warn'}`}>
+              <span className={`font-mono text-[12px] ${failing ? 'text-bad' : 'text-warn-ink'}`}>
                 {attention}
+                <span className="sr-only"> checks need attention</span>
               </span>
             ) : null
           }
@@ -187,37 +249,28 @@ function Sidebar({ onClose }: { onClose: () => void }) {
         />
       </nav>
 
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2">
-        <p className="px-2 pb-1 font-mono text-[10.5px] tracking-[0.08em] text-ink-3 uppercase">
+      <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2">
+        <p className="px-2 pb-1 font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase">
           Apps
         </p>
         <ul className="flex flex-col gap-px">
           {(apps.data ?? []).map((entry) => {
-            const active = pathname.startsWith(`/apps/${entry.app.name}`);
+            const path = `/apps/${entry.app.name}`;
+            const active = pathname === path || pathname.startsWith(`${path}/`);
+            const health = appHealth(entry);
             return (
               <li key={entry.app.id}>
                 <Link
                   to="/apps/$app"
                   params={{ app: entry.app.name }}
-                  className={`rounded-ui flex h-7 items-center gap-2.5 px-2 text-[13px] hover:bg-sunk ${
+                  aria-current={active ? 'page' : undefined}
+                  className={`rounded-ui flex h-7 items-center gap-2.5 px-2 text-[13px] hover:bg-sunk pointer-coarse:h-10 ${
                     active ? 'bg-sunk text-ink' : 'text-ink-2'
                   }`}
                 >
-                  <Dot
-                    tone={
-                      entry.active
-                        ? 'busy'
-                        : entry.app.status === 'deployed'
-                          ? entry.recent[0] === 'failed'
-                            ? 'warn'
-                            : 'ok'
-                          : entry.app.status === 'error'
-                            ? 'bad'
-                            : 'idle'
-                    }
-                    pulse={Boolean(entry.active)}
-                  />
+                  <Dot tone={health.tone} pulse={Boolean(entry.active)} />
                   <span className="truncate font-mono text-[12.5px]">{entry.app.name}</span>
+                  <span className="sr-only">{health.label}</span>
                 </Link>
               </li>
             );
@@ -228,8 +281,8 @@ function Sidebar({ onClose }: { onClose: () => void }) {
       <div className="border-t border-line px-4 py-3 text-[12px]">
         <div className="flex items-center gap-2">
           <Dot tone={live ? 'ok' : 'idle'} pulse={live} />
-          <span className="text-ink">{host.data?.hostname ?? 'Connecting'}</span>
-          <span className="ml-auto font-mono text-[11px] text-ink-3">{host.data?.version}</span>
+          <span className="min-w-0 truncate text-ink">{host.data?.hostname ?? 'Connecting'}</span>
+          <span className="ml-auto font-mono text-[12px] text-ink-3">{host.data?.version}</span>
         </div>
         <p className="mt-1 text-ink-3">{live ? 'Live updates on' : 'Reconnecting to the daemon'}</p>
       </div>
@@ -244,14 +297,24 @@ const THEME_ICON: Record<ThemeMode, ReactNode> = {
   dark: <Moon className="size-4" />,
 };
 
-function TopBar({ onMenu }: { onMenu: () => void }) {
+function TopBar({
+  menuButton,
+  menuOpen,
+  onMenu,
+}: {
+  menuButton: RefObject<HTMLButtonElement | null>;
+  menuOpen: boolean;
+  onMenu: () => void;
+}) {
   const prefs = usePrefs();
   return (
     <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-line bg-bg/85 px-4 backdrop-blur sm:px-6 lg:px-8">
       <button
         type="button"
+        ref={menuButton}
         aria-label="Open menu"
-        className="text-ink-2 lg:hidden"
+        aria-expanded={menuOpen}
+        className="rounded-ui -mx-2 inline-flex size-9 shrink-0 items-center justify-center text-ink-2 hover:bg-sunk lg:hidden"
         onClick={onMenu}
       >
         <Menu className="size-5" />
@@ -259,17 +322,17 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <button
         type="button"
         onClick={openPalette}
-        className="rounded-ui flex h-8 w-full max-w-[420px] items-center gap-2 border border-line bg-surface px-2.5 text-left text-[13px] text-ink-3 hover:border-line-2"
+        className="rounded-ui flex h-8 w-full max-w-[420px] min-w-0 items-center gap-2 border border-line bg-surface px-2.5 text-left text-[13px] text-ink-3 hover:border-line-2"
       >
         <Search className="size-4" />
-        <span className="flex-1 truncate">Jump to an app, or run a command</span>
+        <span className="min-w-0 flex-1 truncate">Jump to an app, or run a command</span>
         <span className="hidden gap-0.5 sm:inline-flex">
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
         </span>
       </button>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         <button
           type="button"
           onClick={() => setPrefs({ theme: THEME_NEXT[prefs.theme] })}

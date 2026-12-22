@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { Lock, LockOpen } from 'lucide-react';
+import { ArrowRight, Lock, LockOpen } from 'lucide-react';
 import { useState } from 'react';
 import { client } from '../api/client';
 import { LogView } from '../components/LogView';
-import { Button, Cli, DeployState, Dot, Empty, Input, Section } from '../components/ui';
+import { ReplicaStepper, ScalingChanges, useScaling } from '../components/Scaling';
+import { Button, Cli, DeployState, Dot, Empty, Field, Input, Section } from '../components/ui';
 import { useAction, useDeployActions } from '../lib/actions';
-import { absolute, deployDuration, relative, shortSha, useNow } from '../lib/format';
+import { absolute, deployDuration, inEnvironment, relative, shortSha, useNow } from '../lib/format';
 import { q, useLogStream } from '../lib/queries';
 import type { ProcessRecord } from '../lib/types';
 
@@ -15,6 +16,13 @@ const TRIGGER: Record<string, string> = {
   git: 'from git push',
   token: 'by a deploy token',
   dashboard: 'from the dashboard',
+};
+
+const FAILED_AT: Record<string, string> = {
+  build: 'at build',
+  release: 'at release',
+  health_check: 'at its health check',
+  live: 'switching traffic',
 };
 
 export function AppOverview() {
@@ -27,13 +35,47 @@ export function AppOverview() {
   const now = useNow();
   const check = useAction(() => client.runHealthCheck(app));
 
-  const list = deployments.data ?? [];
+  const list = inEnvironment(deployments.data ?? []);
   const current = list.find((deployment) => deployment.status === 'live');
 
   if (deployments.isSuccess && list.length === 0) return <FirstDeploy app={app} />;
 
+  const failed = list[0]?.status === 'failed' ? list[0] : null;
+
   return (
-    <div className="grid gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div
+      className={`grid gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_340px] ${
+        failed ? 'xl:grid-rows-[auto_auto_1fr]' : 'xl:grid-rows-[auto_1fr]'
+      }`}
+    >
+      {failed ? (
+        <Link
+          to="/apps/$app/deploys/$deployId"
+          params={{ app, deployId: failed.id }}
+          className="rounded-ui group flex flex-wrap items-center gap-x-3 gap-y-0.5 border border-bad/35 bg-surface px-3.5 py-2.5 hover:bg-sunk xl:col-span-2"
+        >
+          <Dot tone="bad" />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">
+              Deploy <span className="font-mono">{shortSha(failed.id)}</span> failed
+              {failed.failed_step ? ` ${FAILED_AT[failed.failed_step]}` : ''}.
+            </span>{' '}
+            <span className="text-ink-2">
+              {current ? (
+                <>
+                  <span className="font-mono">{shortSha(current.id)}</span> is still serving.
+                </>
+              ) : (
+                'Nothing is serving yet.'
+              )}
+            </span>
+          </span>
+          <span className="hidden text-[12.5px] text-ink-3 group-hover:text-ink sm:inline">
+            See why
+          </span>
+          <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
+        </Link>
+      ) : null}
       <div className="flex min-w-0 flex-col gap-8">
         <Section
           title="Current release"
@@ -42,7 +84,7 @@ export function AppOverview() {
               <Link
                 to="/apps/$app/deploys/$deployId"
                 params={{ app, deployId: current.id }}
-                className="text-[12.5px] text-ink-3 hover:text-ink"
+                className="inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
               >
                 Deploy details
               </Link>
@@ -87,66 +129,66 @@ export function AppOverview() {
                 to="/apps/$app/settings"
                 params={{ app }}
                 hash="processes"
-                className="text-[12.5px] text-ink-3 hover:text-ink"
+                className="inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
               >
-                Scale
+                Limits
               </Link>
             </>
           }
         >
-          <ul className="flex flex-col">
-            {(detail.data?.processes ?? []).map((process) => (
-              <ProcessRow key={process.process_type} process={process} />
-            ))}
-          </ul>
+          <ProcessList key={app} app={app} processes={detail.data?.processes ?? []} />
           {check.data ? (
             <ul className="rounded-ui mt-2 flex flex-col gap-1 bg-sunk px-3 py-2 font-mono text-[12px]">
               {check.data.map((result) => (
                 <li key={result.container} className="flex items-center gap-2">
                   <Dot tone={result.status === 'pass' ? 'ok' : 'bad'} />
-                  <span className="w-14">{result.container}</span>
-                  <span className="text-ink-2">{result.detail}</span>
-                  <span className="ml-auto text-ink-3">{result.latency_ms}ms</span>
+                  <span className="shrink-0">{result.container}</span>
+                  <span className="min-w-0 flex-1 break-words text-ink-2">{result.detail}</span>
+                  {result.latency_ms !== null ? (
+                    <span className="shrink-0 text-ink-3">{result.latency_ms}ms</span>
+                  ) : null}
                 </li>
               ))}
             </ul>
           ) : null}
         </Section>
+      </div>
 
-        <RunCommand app={app} />
-
+      {/* In the source between the two halves of the main column, which is where phones show it. */}
+      <aside className="flex min-w-0 flex-col gap-8 xl:col-start-2 xl:row-span-2">
         <Section
-          title="Recent output"
-          meta="live"
+          title="Domains"
+          meta={detail.data?.domains.length}
           actions={
             <Link
-              to="/apps/$app/logs"
+              to="/apps/$app/settings"
               params={{ app }}
-              search={{}}
-              className="text-[12.5px] text-ink-3 hover:text-ink"
+              hash="domains"
+              className="inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
             >
-              Open logs
+              Manage
             </Link>
           }
         >
-          <LogView lines={(logs.data ?? []).slice(-60)} height="h-[260px]" />
-        </Section>
-      </div>
-
-      <aside className="flex min-w-0 flex-col gap-8">
-        <Section title="Domains" meta={detail.data?.domains.length ?? 0}>
           {detail.data && detail.data.domains.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {detail.data.domains.map((domain) => (
                 <li key={domain.hostname} className="flex items-center gap-2 text-[13px]">
                   {domain.tls === 'active' ? (
-                    <Lock className="size-3.5 text-ok" aria-label="HTTPS" />
+                    <Lock className="size-3.5 shrink-0 text-ok" aria-label="HTTPS" />
                   ) : (
-                    <LockOpen className="size-3.5 text-warn" aria-label="HTTP only" />
+                    <LockOpen className="size-3.5 shrink-0 text-warn" aria-label="HTTP only" />
                   )}
-                  <span className="min-w-0 flex-1 truncate">{domain.hostname}</span>
+                  <a
+                    href={`${domain.tls === 'active' ? 'https' : 'http'}://${domain.hostname}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-h-[24px] min-w-0 flex-1 content-center break-all hover:underline"
+                  >
+                    {domain.hostname}
+                  </a>
                   <span
-                    className={`text-[12px] ${domain.tls === 'active' ? 'text-ink-3' : 'text-warn'}`}
+                    className={`shrink-0 text-[12px] ${domain.tls === 'active' ? 'text-ink-3' : 'text-warn-ink'}`}
                   >
                     {domain.state === 'active' || domain.state === 'manual'
                       ? 'HTTPS'
@@ -166,7 +208,7 @@ export function AppOverview() {
           )}
         </Section>
 
-        <Section title="Linked services" meta={detail.data?.linked_services.length ?? 0}>
+        <Section title="Linked services" meta={detail.data?.linked_services.length}>
           {detail.data && detail.data.linked_services.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {detail.data.linked_services.map((name) => {
@@ -174,7 +216,10 @@ export function AppOverview() {
                 return (
                   <li key={name} className="flex items-center gap-2 text-[13px]">
                     <Dot tone={service?.status === 'running' ? 'ok' : 'idle'} />
-                    <Link to="/services" className="font-mono hover:underline">
+                    <Link
+                      to="/services"
+                      className="inline-flex min-h-[24px] min-w-0 items-center font-mono hover:underline"
+                    >
                       {name}
                     </Link>
                     <span className="ml-auto text-[12px] text-ink-3">{service?.kind ?? ''}</span>
@@ -193,7 +238,7 @@ export function AppOverview() {
             <Link
               to="/apps/$app/deploys"
               params={{ app }}
-              className="text-[12.5px] text-ink-3 hover:text-ink"
+              className="inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
             >
               All
             </Link>
@@ -220,6 +265,27 @@ export function AppOverview() {
           </ul>
         </Section>
       </aside>
+
+      <div className="flex min-w-0 flex-col gap-8 xl:col-start-1">
+        <RunCommand app={app} />
+
+        <Section
+          title="Recent output"
+          meta="live"
+          actions={
+            <Link
+              to="/apps/$app/logs"
+              params={{ app }}
+              search={{}}
+              className="inline-flex min-h-[24px] items-center text-[12.5px] text-ink-3 hover:text-ink"
+            >
+              Open logs
+            </Link>
+          }
+        >
+          <LogView lines={(logs.data ?? []).slice(-60)} height="h-[260px]" />
+        </Section>
+      </div>
     </div>
   );
 }
@@ -233,37 +299,60 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function ProcessRow({ process }: { process: ProcessRecord }) {
-  const replicas = Array.from({ length: process.scale }, (_, index) => index + 1);
+function ProcessList({ app, processes }: { app: string; processes: ProcessRecord[] }) {
+  const scaling = useScaling(app, processes);
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line py-2.5 last:border-b-0">
-      <span className="w-[110px] font-mono text-[13px] font-medium">{process.process_type}</span>
-      <span
-        className="flex items-center gap-1.5"
-        role="img"
-        aria-label={`${process.healthy} of ${process.scale} healthy`}
-      >
-        {replicas.map((replica) => (
+    <>
+      <ul className="flex flex-col">
+        {processes.map((process) => (
+          <li
+            key={process.process_type}
+            className="flex items-center gap-x-4 border-b border-line py-2.5 last:border-b-0"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="min-w-[56px] font-mono text-[13px] font-medium break-all sm:min-w-[94px]">
+                  {process.process_type}
+                </span>
+                <Replicas process={process} />
+              </div>
+              <span className="font-mono text-[12px] text-ink-3">
+                {[
+                  process.memory_limit ? `${process.memory_limit} mem` : 'no memory limit',
+                  process.cpu_limit ? `${process.cpu_limit} cpu` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </div>
+            <ReplicaStepper process={process} scaling={scaling} />
+          </li>
+        ))}
+      </ul>
+      <ScalingChanges scaling={scaling} />
+    </>
+  );
+}
+
+function Replicas({ process }: { process: ProcessRecord }) {
+  if (process.replicas === 0) {
+    return <span className="text-[12.5px] text-ink-3">None running</span>;
+  }
+  const squares = Array.from({ length: process.replicas }, (_, index) => index + 1);
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span aria-hidden="true" className="flex flex-wrap items-center gap-1.5">
+        {squares.map((replica) => (
           <span
             key={replica}
-            title={`${process.process_type}.${replica}`}
-            className={`size-3 rounded-[2px] ${replica <= process.healthy ? 'bg-ok' : 'bg-busy dot-pulse'}`}
+            className={`size-3 rounded-[2px] ${replica <= process.healthy ? 'bg-ok' : 'bg-warn/40'}`}
           />
         ))}
-        {process.scale === 0 ? <span className="text-ink-3">Scaled to zero</span> : null}
       </span>
       <span className="tabular font-mono text-[12px] text-ink-2">
-        {process.healthy}/{process.scale} healthy
+        {process.healthy}/{process.replicas} {process.healthy < process.replicas ? 'up' : 'running'}
       </span>
-      <span className="ml-auto font-mono text-[12px] text-ink-3">
-        {[
-          process.memory_limit ? `${process.memory_limit} mem` : 'no memory limit',
-          process.cpu_limit ? `${process.cpu_limit} cpu` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </span>
-    </li>
+    </span>
   );
 }
 
@@ -291,17 +380,15 @@ function FirstDeploy({ app }: { app: string }) {
             if (image.trim()) deploy.mutate(image.trim());
           }}
         >
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-medium">Image reference</span>
-            <input
+          <Field label="Image reference" hint="Any registry the server can pull from.">
+            <Input
+              mono
               value={image}
               onChange={(event) => setImage(event.target.value)}
               placeholder="ghcr.io/acme/web:1.4.2"
-              spellCheck={false}
-              className="rounded-ui h-8 border border-line-2 bg-surface px-2.5 font-mono text-[13px] outline-none focus:border-ink-3"
             />
-          </label>
-          <div className="flex items-center gap-3">
+          </Field>
+          <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" variant="primary" disabled={!image.trim() || deploy.isPending}>
               Deploy image
             </Button>
@@ -361,7 +448,7 @@ function RunCommand({ app }: { app: string }) {
           );
         }}
       >
-        <fieldset className="rounded-ui flex h-8 items-center border border-line-2 bg-surface p-0.5">
+        <fieldset className="rounded-ui flex h-8 items-center border border-line-2 bg-surface p-0.5 pointer-coarse:h-10">
           <legend className="sr-only">Where to run it</legend>
           {(
             [
@@ -371,7 +458,7 @@ function RunCommand({ app }: { app: string }) {
           ).map(([value, label]) => (
             <label
               key={value}
-              className={`rounded-ui flex h-full cursor-pointer items-center px-2.5 text-[12.5px] ${
+              className={`rounded-ui flex h-full cursor-pointer items-center px-2.5 text-[12.5px] has-focus-visible:outline-2 has-focus-visible:outline-accent ${
                 mode === value ? 'bg-sunk text-ink' : 'text-ink-3 hover:text-ink'
               }`}
             >
@@ -392,7 +479,7 @@ function RunCommand({ app }: { app: string }) {
           value={command}
           onChange={(event) => setCommand(event.target.value)}
           placeholder="bun run db:seed"
-          className="min-w-[220px] flex-1"
+          className="flex-1 basis-[180px]"
         />
         <Button type="submit" disabled={!command.trim() || run.isPending}>
           {run.isPending ? 'Running…' : 'Run'}
@@ -408,15 +495,17 @@ function RunCommand({ app }: { app: string }) {
           {history.map((entry, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a run history has no stable identity
             <div key={index} className="mb-2 last:mb-0">
-              <div className="text-term-ink/55">
+              <div className="text-term-ink/65">
                 $ {entry.command}{' '}
-                <span className="text-term-ink/35">
+                <span className="text-term-ink/60">
                   ({entry.mode === 'fresh' ? 'fresh' : 'running'}, exit {entry.exit})
                 </span>
               </div>
               {entry.output.map((line, lineIndex) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: output lines are positional
-                <div key={lineIndex}>{line}</div>
+                <div key={lineIndex} className="break-words whitespace-pre-wrap">
+                  {line}
+                </div>
               ))}
             </div>
           ))}

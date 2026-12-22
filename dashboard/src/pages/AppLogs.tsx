@@ -17,7 +17,10 @@ export function AppLogs() {
 
   const source = paused ?? logs.data ?? [];
   const processes = useMemo(
-    () => Array.from(new Set((logs.data ?? []).map((line) => line.process.split('.')[0]))).sort(),
+    () =>
+      [
+        ...new Set((logs.data ?? []).flatMap((line) => (line.process ? [line.process] : []))),
+      ].sort(),
     [logs.data]
   );
 
@@ -26,7 +29,7 @@ export function AppLogs() {
     return source.filter(
       (line) =>
         (!search.stream || line.stream === search.stream) &&
-        (!search.process || line.process.split('.')[0] === search.process) &&
+        (!search.process || line.process === search.process) &&
         (!needle || line.message.toLowerCase().includes(needle))
     );
   }, [source, search.q, search.stream, search.process]);
@@ -42,8 +45,8 @@ export function AppLogs() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="rounded-ui flex h-8 min-w-[220px] flex-1 items-center gap-2 border border-line-2 bg-surface px-2.5 focus-within:border-ink-3 sm:max-w-[360px]">
-          <Search className="size-3.5 text-ink-3" />
+        <label className="rounded-ui flex h-8 flex-1 basis-[220px] items-center gap-2 border border-line-2 bg-surface px-2.5 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent sm:max-w-[360px] pointer-coarse:h-10">
+          <Search aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
           <span className="sr-only">Filter lines</span>
           <input
             value={search.q ?? ''}
@@ -65,12 +68,12 @@ export function AppLogs() {
             setSearch({ stream: value === 'all' ? undefined : (value as 'stdout' | 'stderr') })
           }
         />
-        <label className="rounded-ui flex h-8 items-center border border-line-2 bg-surface pr-1 pl-2.5 text-[12.5px]">
+        <label className="rounded-ui flex h-8 items-center border border-line-2 bg-surface pl-2.5 text-[12.5px] focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent pointer-coarse:h-10">
           <span className="text-ink-3">Process</span>
           <select
             value={search.process ?? ''}
             onChange={(event) => setSearch({ process: event.target.value || undefined })}
-            className="h-full bg-transparent px-1.5 font-mono text-ink outline-none"
+            className="h-full bg-transparent pr-8 pl-1.5 font-mono text-ink outline-none"
           >
             <option value="">all</option>
             {processes.map((process) => (
@@ -124,12 +127,12 @@ function Segmented({
   onChange: (value: string) => void;
 }) {
   return (
-    <fieldset className="rounded-ui flex h-8 items-center border border-line-2 bg-surface p-0.5">
+    <fieldset className="rounded-ui flex h-8 items-center border border-line-2 bg-surface p-0.5 pointer-coarse:h-10">
       <legend className="sr-only">{label}</legend>
       {options.map(([option, text]) => (
         <label
           key={option}
-          className={`rounded-ui flex h-full cursor-pointer items-center px-2.5 font-mono text-[12px] ${
+          className={`rounded-ui flex h-full cursor-pointer items-center px-2.5 font-mono text-[12px] has-focus-visible:outline-2 has-focus-visible:outline-accent ${
             value === option ? 'bg-sunk text-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >

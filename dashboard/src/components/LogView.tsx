@@ -55,13 +55,14 @@ export function LogView({
         ref={scroller}
         onScroll={onScroll}
         role="log"
+        aria-label="Output"
         aria-live="off"
         // A scrollable region has to be reachable by keyboard so it can be scrolled without a mouse.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable regions must be focusable
         tabIndex={0}
         className={`rounded-ui overflow-auto bg-term py-2 font-mono text-[12px] leading-[1.65] text-term-ink ${height}`}
       >
-        {lines.length === 0 ? <p className="px-3.5 py-2 text-term-ink/50">{emptyText}</p> : null}
+        {lines.length === 0 ? <p className="px-3.5 py-2 text-term-ink/60">{emptyText}</p> : null}
         {lines.map((line) => {
           const fresh = !seen.current.has(line.id);
           if (fresh) seen.current.add(line.id);
@@ -69,19 +70,19 @@ export function LogView({
           return (
             <div
               key={line.id}
-              className={`grid grid-cols-[auto_1fr] gap-x-3 px-3.5 hover:bg-white/[0.04] sm:grid-cols-[auto_auto_1fr] ${
+              className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3.5 hover:bg-white/[0.04] sm:grid-cols-[auto_auto_minmax(0,1fr)] ${
                 fresh && !firstPaint.current ? 'line-enter' : ''
               } ${marked ? 'bg-warn/15' : ''}`}
             >
-              <span className="tabular text-term-ink/40 select-none">{clock(line.created_at)}</span>
+              <span className="tabular text-term-ink/60 select-none">{clock(line.created_at)}</span>
               {showProcess ? (
-                <span className="hidden w-[76px] truncate text-term-ink/55 select-none sm:block">
-                  {line.process}
+                <span className="hidden w-[76px] truncate text-term-ink/65 select-none sm:block">
+                  {line.process ?? (line.source === 'runtime' ? '' : line.source)}
                 </span>
               ) : null}
               <span
                 className={`break-words whitespace-pre-wrap ${
-                  line.stream === 'stderr'
+                  line.stream === 'stderr' || line.level === 'error'
                     ? 'text-[oklch(0.78_0.13_40)]'
                     : line.message.startsWith('==>')
                       ? 'font-medium text-term-ink'
@@ -98,7 +99,7 @@ export function LogView({
         <button
           type="button"
           onClick={() => setFollowing(true)}
-          className="rounded-ui absolute right-3 bottom-3 inline-flex items-center gap-1.5 border border-white/15 bg-term px-2.5 py-1 font-sans text-[12px] text-term-ink shadow-lg"
+          className="rounded-ui absolute right-3 bottom-3 inline-flex min-h-7 items-center gap-1.5 border border-white/25 bg-term px-2.5 font-sans pointer-coarse:min-h-9 text-[12px] text-term-ink shadow-lg"
         >
           <ArrowDown className="size-3.5" />
           Follow

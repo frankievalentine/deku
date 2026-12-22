@@ -1,17 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
-import { Check, Copy, Lock, LockOpen, Minus, Plus } from 'lucide-react';
+import { useNavigate, useParams } from '@tanstack/react-router';
+import { Check, Copy, Lock, LockOpen } from 'lucide-react';
 import { useState } from 'react';
 import { client } from '../api/client';
+import { ReplicaStepper, ScalingChanges, useScaling } from '../components/Scaling';
 import {
   Button,
   Cli,
   ConfirmButton,
+  DestroyForm,
   Dot,
   Field,
   Input,
   Row,
   Section,
+  SectionJump,
   SectionNav,
   Select,
   type Tone,
@@ -44,14 +47,15 @@ export function AppSettings() {
   if (!data) return <div className="h-40" />;
 
   return (
-    <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_180px]">
+    <div className="grid xl:grid-cols-[minmax(0,1fr)_180px] xl:gap-10">
+      <SectionJump items={SECTIONS} />
       <div className="flex max-w-[880px] min-w-0 flex-col gap-12">
         <Domains app={app} data={data} />
         <Ports app={app} data={data} />
         <Access app={app} data={data} />
         <Redirects app={app} data={data} />
         <Maintenance app={app} data={data} />
-        <Processes app={app} data={data} />
+        <Processes key={app} app={app} data={data} />
         <Environments app={app} data={data} />
         <DeployTokens app={app} data={data} />
         <Storage app={app} data={data} />
@@ -189,7 +193,7 @@ function Domains({ app, data }: Props) {
                 ) : (
                   <LockOpen className="size-3.5 shrink-0 text-ink-3" aria-label="HTTP" />
                 )}
-                <span className="truncate font-medium">{domain.hostname}</span>
+                <span className="min-w-0 font-medium break-all">{domain.hostname}</span>
               </span>
               <span className="mt-0.5 flex items-start gap-1.5 pl-[22px] text-[12.5px] text-ink-2">
                 <Dot tone={status.tone} pulse={domain.state === 'issuing'} className="mt-[5px]" />
@@ -213,7 +217,7 @@ function Domains({ app, data }: Props) {
       >
         <Field
           label="Hostname"
-          className="min-w-[240px] flex-1"
+          className="flex-1 basis-[200px]"
           hint="Point its DNS record at this server first."
         >
           <Input
@@ -356,7 +360,7 @@ function Access({ app, data }: Props) {
           ).map(([value, label]) => (
             <label
               key={value}
-              className={`rounded-ui cursor-pointer border px-3 py-1.5 text-[13px] ${
+              className={`rounded-ui cursor-pointer border px-3 py-1.5 text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent pointer-coarse:py-2.5 ${
                 mode === value
                   ? 'border-ink-3 bg-sunk text-ink'
                   : 'border-line text-ink-2 hover:text-ink'
@@ -474,7 +478,7 @@ function Redirects({ app, data }: Props) {
             placeholder="/old-pricing"
           />
         </Field>
-        <Field label="Send to" className="min-w-[200px] flex-1">
+        <Field label="Send to" className="flex-1 basis-[180px]">
           <Input mono value={to} onChange={(e) => setTo(e.target.value)} placeholder="/pricing" />
         </Field>
         <Field label="Status">
@@ -514,7 +518,7 @@ function Maintenance({ app, data }: Props) {
   return (
     <Section id="maintenance" title="Maintenance">
       <div className="flex flex-wrap items-center gap-4">
-        <p className="max-w-prose flex-1 text-ink-2">
+        <p className="max-w-prose flex-1 basis-[220px] text-ink-2">
           Serve a maintenance page instead of the app. Replicas keep running, so turning it off is
           instant.
         </p>
@@ -536,9 +540,7 @@ function Maintenance({ app, data }: Props) {
 }
 
 function Processes({ app, data }: Props) {
-  const scale = useAction(({ process, value }: { process: string; value: number }) =>
-    client.setScale(app, process, value)
-  );
+  const scaling = useScaling(app, data.processes);
   return (
     <Section
       id="processes"
@@ -550,17 +552,19 @@ function Processes({ app, data }: Props) {
           Processes appear after the first deploy, from the Procfile or the image.
         </p>
       ) : (
-        <ul>
-          {data.processes.map((process) => (
-            <ProcessSettings
-              key={process.process_type}
-              app={app}
-              process={process}
-              pending={scale.isPending}
-              onScale={(value) => scale.mutate({ process: process.process_type, value })}
-            />
-          ))}
-        </ul>
+        <>
+          <ul>
+            {data.processes.map((process) => (
+              <ProcessSettings
+                key={process.process_type}
+                app={app}
+                process={process}
+                scaling={scaling}
+              />
+            ))}
+          </ul>
+          <ScalingChanges scaling={scaling} />
+        </>
       )}
     </Section>
   );
@@ -569,13 +573,11 @@ function Processes({ app, data }: Props) {
 function ProcessSettings({
   app,
   process,
-  pending,
-  onScale,
+  scaling,
 }: {
   app: string;
   process: ProcessRecord;
-  pending: boolean;
-  onScale: (value: number) => void;
+  scaling: ReturnType<typeof useScaling>;
 }) {
   const [memory, setMemory] = useState(process.memory_limit ?? '');
   const [cpu, setCpu] = useState(process.cpu_limit?.toString() ?? '');
@@ -587,41 +589,15 @@ function ProcessSettings({
         memory.trim() || null,
         cpu.trim() ? Number(cpu) : null
       ),
-    `Limits saved for ${process.process_type}`
+    `Limits saved for ${process.process_type}. The next deploy applies them.`
   );
   return (
     <li className="flex flex-col gap-3 border-b border-line py-4 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className="w-[110px] font-mono font-medium">{process.process_type}</span>
-        <span className="rounded-ui inline-flex items-center border border-line-2">
-          <button
-            type="button"
-            aria-label={`Fewer ${process.process_type} replicas`}
-            disabled={process.scale === 0 || pending}
-            onClick={() => onScale(process.scale - 1)}
-            className="inline-flex size-8 items-center justify-center text-ink-2 hover:bg-sunk disabled:opacity-40"
-          >
-            <Minus className="size-3.5" />
-          </button>
-          <span className="tabular w-9 text-center font-mono" aria-live="polite">
-            {process.scale}
-          </span>
-          <button
-            type="button"
-            aria-label={`More ${process.process_type} replicas`}
-            disabled={process.scale >= 10 || pending}
-            onClick={() => onScale(process.scale + 1)}
-            className="inline-flex size-8 items-center justify-center text-ink-2 hover:bg-sunk disabled:opacity-40"
-          >
-            <Plus className="size-3.5" />
-          </button>
-        </span>
+        <ReplicaStepper process={process} scaling={scaling} />
         <span className="text-[12.5px] text-ink-3">
-          {process.healthy < process.scale
-            ? `Starting ${process.scale - process.healthy}…`
-            : process.process_type === 'web'
-              ? 'Each replica is health checked before it gets traffic'
-              : `${process.scale} running`}
+          {process.healthy} of {process.replicas} running
         </span>
       </div>
       <form
@@ -695,9 +671,13 @@ function Environments({ app, data }: Props) {
             }
           >
             <span className="block font-mono text-[13px] font-medium">{env.slug}</span>
-            <span className="block truncate text-[12.5px] text-ink-3">
-              {env.hostname} ·{' '}
-              {env.live_release ? `release ${env.live_release}` : 'nothing deployed yet'}
+            <span className="block text-[12.5px] break-words text-ink-3">
+              {[
+                env.hostname,
+                env.live_release ? `release ${env.live_release}` : 'nothing deployed yet',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </Row>
         ))}
@@ -746,7 +726,7 @@ function DeployTokens({ app, data }: Props) {
         <div className="rounded-ui mt-3 border border-accent/40 bg-accent-wash/40 p-3.5">
           <p className="text-[13px] font-medium">Copy the token now. It is not shown again.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <code className="rounded-ui min-w-0 flex-1 truncate border border-line bg-surface px-2.5 py-1.5 font-mono text-[12.5px]">
+            <code className="rounded-ui min-w-0 flex-1 break-all border border-line bg-surface px-2.5 py-1.5 font-mono text-[12.5px]">
               {secret}
             </code>
             <Button
@@ -853,7 +833,7 @@ function Storage({ app, data }: Props) {
             }
           >
             <span className="block font-mono text-[12.5px]">{mount.container_path}</span>
-            <span className="block truncate font-mono text-[11.5px] text-ink-3">
+            <span className="block font-mono text-[12px] break-all text-ink-3">
               on the host at {mount.host_path}
             </span>
           </Row>
@@ -871,7 +851,7 @@ function Storage({ app, data }: Props) {
           });
         }}
       >
-        <Field label="Directory on the server" className="min-w-[220px] flex-1">
+        <Field label="Directory on the server" className="flex-1 basis-[200px]">
           <Input
             mono
             value={hostPath}
@@ -879,7 +859,7 @@ function Storage({ app, data }: Props) {
             placeholder={`/var/lib/deku/storage/${app}/uploads`}
           />
         </Field>
-        <Field label="Path in the container" className="min-w-[180px] flex-1">
+        <Field label="Path in the container" className="flex-1 basis-[180px]">
           <Input
             mono
             value={path}
@@ -1064,7 +1044,7 @@ function ScheduledJobs({ app, data }: Props) {
             placeholder="0 3 * * *"
           />
         </Field>
-        <Field label="Command" className="min-w-[220px] flex-1">
+        <Field label="Command" className="flex-1 basis-[200px]">
           <Input
             mono
             value={command}
@@ -1089,33 +1069,21 @@ function ScheduledJobs({ app, data }: Props) {
 }
 
 function DangerZone({ app }: { app: string }) {
-  const [typed, setTyped] = useState('');
+  const navigate = useNavigate();
+  const destroy = useAction(() => client.destroyApp(app), `Destroyed ${app}`);
   return (
     <Section id="danger" title="Danger zone">
-      <div className="rounded-ui flex flex-col gap-3 border border-bad/35 p-4">
-        <p className="text-ink-2">
-          Destroying <span className="font-mono text-ink">{app}</span> removes its containers,
-          images, config and deploy history. Linked services and their data are kept.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            mono
-            aria-label={`Type ${app} to confirm`}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder={`Type ${app} to confirm`}
-            className="w-[240px]"
-          />
-          <Button
-            variant="danger"
-            disabled={typed !== app}
-            onClick={() => toast('The prototype does not destroy apps', 'warn')}
-          >
-            Destroy app
-          </Button>
-        </div>
-        <Cli command={`deku apps destroy ${app}`} />
-      </div>
+      <DestroyForm
+        name={app}
+        action="Destroy app"
+        command={`deku apps destroy ${app}`}
+        pending={destroy.isPending}
+        onDestroy={() => destroy.mutate(undefined, { onSuccess: () => void navigate({ to: '/' }) })}
+      >
+        Destroying <span className="font-mono text-ink">{app}</span> stops its containers and
+        deletes its config, domains, logs and deploy history. It cannot be undone. Linked services
+        and their data are kept, and so are the images Docker built.
+      </DestroyForm>
     </Section>
   );
 }

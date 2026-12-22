@@ -11,9 +11,11 @@ import {
   Input,
   Row,
   Section,
+  SectionJump,
   SectionNav,
   Select,
   toast,
+  useTitle,
 } from '../components/ui';
 import { useAction } from '../lib/actions';
 import { absolute, useNow } from '../lib/format';
@@ -37,10 +39,12 @@ const SECTIONS: Array<[string, string]> = [
 ];
 
 export function SettingsPage() {
+  useTitle('Settings');
   return (
-    <div className="mx-auto grid max-w-[1080px] gap-10 xl:grid-cols-[minmax(0,1fr)_160px]">
+    <div className="mx-auto grid max-w-[1080px] xl:grid-cols-[minmax(0,1fr)_160px] xl:gap-10">
       <div className="min-w-0">
         <h1 className="font-display mb-6 text-[26px] leading-tight">Settings</h1>
+        <SectionJump items={SECTIONS} />
         <div className="flex flex-col gap-12">
           <Appearance />
           <DashboardToken />
@@ -59,13 +63,13 @@ function Appearance() {
   const prefs = usePrefs();
   return (
     <Section id="appearance" title="Appearance">
-      <fieldset className="flex items-center gap-2">
+      <fieldset className="flex flex-wrap items-center gap-2">
         <legend className="sr-only">Theme</legend>
         <span className="mr-2 text-[13px] text-ink-2">Theme</span>
         {THEMES.map(([value, label]) => (
           <label
             key={value}
-            className={`rounded-ui cursor-pointer border px-3 py-1 text-[13px] ${
+            className={`rounded-ui cursor-pointer border px-3 py-1 text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent pointer-coarse:py-2.5 ${
               prefs.theme === value
                 ? 'border-ink-3 bg-sunk text-ink'
                 : 'border-line text-ink-2 hover:text-ink'
@@ -109,7 +113,7 @@ function DashboardToken() {
       </p>
       {token.data ? (
         <p
-          className={`mt-3 text-[13px] ${daysLeft !== null && daysLeft < 7 ? 'text-warn' : 'text-ink-2'}`}
+          className={`mt-3 text-[13px] ${daysLeft !== null && daysLeft < 7 ? 'text-warn-ink' : 'text-ink-2'}`}
         >
           {expires ? (
             <>
@@ -127,7 +131,7 @@ function DashboardToken() {
             Copy the new token now. It is not shown again. This browser stays signed in.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <code className="rounded-ui min-w-0 flex-1 truncate border border-line bg-surface px-2.5 py-1.5 font-mono text-[12.5px]">
+            <code className="rounded-ui min-w-0 flex-1 break-all border border-line bg-surface px-2.5 py-1.5 font-mono text-[12.5px]">
               {secret}
             </code>
             <Button
@@ -195,7 +199,7 @@ function Version() {
             </Fact>
           </dl>
           {behind ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex max-w-full min-w-0 flex-col items-start gap-1.5">
               <span className="text-[13px] text-ink-2">
                 Rerun the installer on the server to update.
               </span>
@@ -247,7 +251,7 @@ function Certificates() {
   return (
     <Section id="certificates" title="Certificates" actions={<Cli command="deku acme status" />}>
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[220px]">
           <h3 className="text-[13px] font-semibold">App domains</h3>
           <p className="mt-1 max-w-prose text-ink-2">
             Angie requests a certificate for each domain you add and keeps it renewed. Port 80 must
@@ -260,7 +264,7 @@ function Certificates() {
             checked={a.custom_domains}
             disabled={save.isPending}
             onChange={(event) => save.mutate({ custom_domains: event.target.checked })}
-            className="size-4 accent-[var(--accent)]"
+            className="size-4 accent-[var(--accent-fill)]"
           />
           Request certificates automatically
         </label>
@@ -319,7 +323,7 @@ function Certificates() {
         ) : (
           <div className="flex flex-col gap-1.5">
             <span className="text-[12.5px] leading-[18px] font-medium">Certificate authority</span>
-            <span className="rounded-ui flex h-8 items-center truncate border border-line bg-sunk px-2.5 font-mono text-[12.5px] text-ink-2">
+            <span className="rounded-ui flex min-h-8 items-center break-all border border-line bg-sunk px-2.5 font-mono text-[12.5px] text-ink-2">
               {a.directory}
             </span>
             <span className="text-[12px] text-ink-3">
@@ -340,13 +344,13 @@ function Certificates() {
                 ? 'Requesting'
                 : 'Off'}
           </span>
-          <label className="ml-auto flex cursor-pointer items-center gap-2 text-[13px]">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] sm:ml-auto">
             <input
               type="checkbox"
               checked={a.wildcard.enabled}
               disabled={save.isPending || (!a.wildcard.token_set && !a.wildcard.enabled)}
               onChange={(event) => save.mutate({ wildcard: event.target.checked })}
-              className="size-4 accent-[var(--accent)]"
+              className="size-4 accent-[var(--accent-fill)]"
             />
             Request and renew automatically
           </label>
@@ -368,7 +372,7 @@ function Certificates() {
               a.wildcard.token_set ? 'Replace the Cloudflare API token' : 'Cloudflare API token'
             }
             hint="Needs Zone:Read and DNS:Edit for the zone."
-            className="min-w-[260px] flex-1"
+            className="flex-1 basis-[220px]"
           >
             <Input
               mono
@@ -531,7 +535,7 @@ function ObjectStoreForm({ initial, onDone }: { initial: ObjectStore | null; onD
           type="checkbox"
           checked={draft.path_style}
           onChange={(e) => setDraft((value) => ({ ...value, path_style: e.target.checked }))}
-          className="size-4 accent-[var(--accent)]"
+          className="size-4 accent-[var(--accent-fill)]"
         />
         Use path-style URLs (MinIO and some self-hosted stores need this)
       </label>
@@ -580,7 +584,7 @@ function SshKeys() {
             }
           >
             <span className="block font-medium">{key.name}</span>
-            <span className="block truncate font-mono text-[12px] text-ink-3">
+            <span className="block font-mono text-[12px] break-all text-ink-3">
               {key.fingerprint ?? 'fingerprint unavailable'}
             </span>
           </Row>

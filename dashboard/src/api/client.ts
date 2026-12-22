@@ -5,6 +5,7 @@
 // show the change refresh at once. The daemon's own event stream does the same
 // for changes made elsewhere: the CLI, git push, a deploy token, the watcher.
 
+import { inEnvironment, rollbackTarget } from '../lib/format';
 import type {
   AcmeSettings,
   AppDetail,
@@ -148,6 +149,15 @@ function deriveSteps(
   return result;
 }
 
+/** Deploys from before environments existed have none recorded, and went to production. */
+function environmentOf(raw: api.Deployment): string {
+  return raw.environment ?? 'production';
+}
+
+function isServingProduction(raw: api.Deployment): boolean {
+  return raw.status === 'live' && environmentOf(raw) === 'production';
+}
+
 function toDeployment(
   raw: api.Deployment,
   derived?: { steps: Partial<Record<DeployStep, StepTiming>>; failed?: DeployStep }
@@ -160,6 +170,7 @@ function toDeployment(
     image_tag: raw.image_tag,
     created_at: raw.created_at,
     finished_at: IN_PROGRESS.has(raw.status) ? null : raw.finished_at,
+    environment: environmentOf(raw),
     failed_step: raw.status === 'failed' ? derived?.failed : undefined,
     steps: derived?.steps ?? {},
   };
@@ -186,6 +197,7 @@ function toProcesses(
     return {
       process_type: type,
       scale: scale[type] ?? Math.max(running.length, 1),
+      replicas: running.length,
       healthy: running.filter((p) => p.status === 'running').length,
       memory_limit: limit?.memory ?? null,
       cpu_limit: limit?.cpu ? Number(limit.cpu) : null,
@@ -231,13 +243,58 @@ function describeEvent(type: string, payload: Record<string, unknown>): string {
       return `${text('domain')} is served over HTTPS`;
     case 'certificate.failed':
       return `${text('domain')}: certificate requests paused. ${text('details')}`.trim();
+    case 'deploy.rollback.started':
+      return 'Rollback started';
+    case 'deploy.routing_failed':
+      return text('error') || 'Traffic could not be switched';
     case 'app.created':
       return 'App created';
     case 'app.deleted':
-      return 'App destroyed';
-    default:
-      return text('message') || text('line') || type;
+      return text('name') ? `${text('name')} destroyed` : 'App destroyed';
+    case 'app.renamed':
+      return 'Renamed';
+    case 'app.environment.created':
+      return ['Environment', text('slug') || text('environment'), 'created']
+        .filter(Boolean)
+        .join(' ');
+    case 'app.environment.removed':
+      return ['Environment', text('slug') || text('environment'), 'removed']
+        .filter(Boolean)
+        .join(' ');
+    case 'app.objectstore.linked':
+      return 'Object store linked';
+    case 'app.objectstore.unlinked':
+      return 'Object store unlinked';
+    case 'app.config.imported':
+      return 'Config imported';
+    case 'domain.added':
+      return `${text('domain') || 'A domain'} added`;
+    case 'domain.removed':
+      return `${text('domain') || 'A domain'} removed`;
+    case 'config.set':
+      return `${text('key') || 'Config'} set`;
+    case 'config.unset':
+      return `${text('key') || 'Config'} removed`;
+    case 'port.added':
+      return 'Port mapping added';
+    case 'port.removed':
+      return 'Port mapping removed';
+    case 'scale.updated':
+      return 'Scale changed';
+    default: {
+      // An event this dashboard does not know yet still reads as words.
+      const words = type.replaceAll(/[._]/g, ' ');
+      return text('message') || words.charAt(0).toUpperCase() + words.slice(1);
+    }
   }
+}
+
+/** Steps inside a build or deploy. The deploy's own page shows them; the activity feed does not. */
+const DEPLOY_DETAIL =
+  /^(build\.|deploy\.(release|replica_ready|health_checking|service_check|network|live$|succeeded)|certificate\.state)/;
+
+export function isActivity(type: string): boolean {
+  return !DEPLOY_DETAIL.test(type);
 }
 
 function toEvent(raw: api.EventRecord): EventRecord {
@@ -246,9 +303,16 @@ function toEvent(raw: api.EventRecord): EventRecord {
     id: raw.id,
     app: raw.app_id ? (appNames.get(raw.app_id) ?? null) : null,
     kind: raw.event_type,
-    message: describeEvent(raw.event_type, payload),
+    message: plain(describeEvent(raw.event_type, payload)),
     created_at: raw.created_at,
   };
+}
+
+// Builders colour their output for a terminal; the codes are noise in a page.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g');
+
+function plain(text: string): string {
+  return text.replace(ANSI, '');
 }
 
 function toLogLine(app: string, raw: api.LogLine): LogLine {
@@ -258,8 +322,14 @@ function toLogLine(app: string, raw: api.LogLine): LogLine {
     deployment_id: raw.deployment_id,
     source: raw.source === 'build' || raw.source === 'release' ? raw.source : 'runtime',
     stream: raw.stream === 'stderr' ? 'stderr' : 'stdout',
-    process: raw.source,
-    message: raw.message,
+    process: raw.process ?? null,
+    level:
+      raw.level === 'ERROR' || raw.level === 'CRITICAL'
+        ? 'error'
+        : raw.level === 'WARNING'
+          ? 'warning'
+          : 'info',
+    message: plain(raw.message),
     created_at: raw.created_at,
   };
 }
@@ -360,8 +430,8 @@ function onFrame(data: string, event: string | undefined): void {
     }
     const raw = JSON.parse(data) as api.EventRecord;
     const app = raw.app_id ? appNames.get(raw.app_id) : undefined;
-    notify({ type: 'event', event: toEvent(raw) });
-    if (raw.event_type.startsWith('deploy.') || raw.event_type.startsWith('certificate.')) {
+    if (isActivity(raw.event_type)) notify({ type: 'event', event: toEvent(raw) });
+    if (/^(deploy|certificate|domain|config|port|scale)\./.test(raw.event_type)) {
       notify(app ? { type: 'app.changed', app } : { type: 'settings.changed' });
     } else if (raw.event_type.startsWith('app.')) {
       notify({ type: 'settings.changed' });
@@ -458,7 +528,7 @@ export const client = {
           api.fetchProcesses(app.name).catch(() => []),
           api.fetchScale(app.name).catch(() => ({})),
         ]);
-        const mapped = deployments.map((d) => toDeployment(d));
+        const mapped = inEnvironment(deployments.map((d) => toDeployment(d)));
         const current = mapped.find((d) => d.status === 'live') ?? null;
         return {
           app,
@@ -466,6 +536,8 @@ export const client = {
           processes: toProcesses(scale, ps, [], current?.id ?? null),
           current,
           active: mapped.find((d) => IN_PROGRESS.has(d.status)) ?? null,
+          latest: mapped[0] ?? null,
+          previous: rollbackTarget(mapped),
           recent: mapped.slice(0, 12).map((d) => d.status),
         };
       })
@@ -476,6 +548,12 @@ export const client = {
     await api.createApp(name);
     notify({ type: 'settings.changed' });
     return client.getApp(name);
+  },
+
+  async destroyApp(name: string): Promise<void> {
+    await api.deleteApp(name);
+    notify({ type: 'settings.changed' });
+    notify({ type: 'services.changed' });
   },
 
   async getApp(name: string): Promise<AppDetail> {
@@ -527,7 +605,7 @@ export const client = {
         : auth?.configured && auth.mode === 'forward'
           ? { mode: 'forward', url: auth.forward_url ?? '' }
           : { mode: 'none' };
-    const live = deployments.find((d) => d.status === 'live');
+    const live = deployments.find(isServingProduction);
 
     return {
       app,
@@ -615,7 +693,7 @@ export const client = {
     const before = new Set((await api.fetchDeployments(name)).map((d) => d.id));
     let reference = image;
     if (!reference) {
-      const live = (await api.fetchDeployments(name)).find((d) => d.status === 'live');
+      const live = (await api.fetchDeployments(name)).find(isServingProduction);
       if (!live?.image_tag)
         throw new Error(`${name} has nothing deployed to redeploy yet. Deploy an image first.`);
       reference = live.image_tag;
@@ -630,12 +708,10 @@ export const client = {
     return client.newestDeployment(name, before);
   },
 
-  async rollback(name: string): Promise<Deployment> {
-    const deployments = await api.fetchDeployments(name);
-    const live = deployments.filter((d) => d.status === 'live');
-    if (live.length < 2) throw new Error('There is no earlier release to roll back to');
-    const before = new Set(deployments.map((d) => d.id));
-    await api.triggerRollback(name, live[1].id);
+  /** Put release `to` back in front of traffic. The caller names it, so the button and the act agree. */
+  async rollback(name: string, to: string): Promise<Deployment> {
+    const before = new Set((await api.fetchDeployments(name)).map((d) => d.id));
+    await api.triggerRollback(name, to);
     return client.newestDeployment(name, before);
   },
 
@@ -654,8 +730,9 @@ export const client = {
 
   // ── Processes and traffic ──
 
-  async setScale(name: string, process: string, scale: number): Promise<AppDetail> {
-    await api.setScale(name, { [process]: scale });
+  /** Save replica counts by process type. The daemon starts them on the next deploy. */
+  async setScale(name: string, scales: Record<string, number>): Promise<AppDetail> {
+    await api.setScale(name, scales);
     notify({ type: 'app.changed', app: name });
     return client.getApp(name);
   },
@@ -1151,6 +1228,14 @@ export const client = {
     return created;
   },
 
+  async destroyService(name: string): Promise<void> {
+    const service = (await client.listServices()).find((entry) => entry.name === name);
+    if (!service) throw new Error(`No service named ${name}`);
+    await api.deleteManagedService(service.kind, name);
+    notify({ type: 'services.changed' });
+    for (const app of service.linked_apps) notify({ type: 'app.changed', app });
+  },
+
   async linkService(service: string, app: string): Promise<ManagedService> {
     await api.linkManagedService(await kindOf(service), service, app);
     notify({ type: 'services.changed' });
@@ -1255,7 +1340,10 @@ export const client = {
 
   async listEvents(): Promise<EventRecord[]> {
     if (appNames.size === 0) remember(await api.fetchApps().catch(() => []));
-    return (await api.fetchEvents()).slice(0, 40).map(toEvent);
+    return (await api.fetchEvents())
+      .filter((event) => isActivity(event.event_type))
+      .slice(0, 40)
+      .map(toEvent);
   },
 
   // ── Session ──
