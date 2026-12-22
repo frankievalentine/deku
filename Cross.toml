@@ -1,0 +1,3 @@
+# cross builds in a container, which sees only the variables named here.
+[build.env]
+passthrough = ["DEKU_RELEASE_VERSION"]

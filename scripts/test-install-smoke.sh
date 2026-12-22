@@ -405,9 +405,9 @@ if [[ -z "$DIST_RELEASE_DIR" ]]; then
 fi
 
 [[ "$(angie_repo_line debian 13 trixie)" == \
-  "deb [signed-by=/usr/share/keyrings/angie-signing.gpg] https://download.angie.software/angie/debian/13 trixie main" ]]
+  "deb [signed-by=/usr/share/keyrings/angie-signing.gpg] https://download.en.angie.software/angie/debian/13 trixie main" ]]
 [[ "$(angie_repo_line ubuntu 24.04 noble)" == \
-  "deb [signed-by=/usr/share/keyrings/angie-signing.gpg] https://download.angie.software/angie/ubuntu/24.04 noble main" ]]
+  "deb [signed-by=/usr/share/keyrings/angie-signing.gpg] https://download.en.angie.software/angie/ubuntu/24.04 noble main" ]]
 
 require_root() { :; }
 require_linux() { :; }
