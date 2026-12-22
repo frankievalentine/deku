@@ -587,7 +587,7 @@ mod tests {
         // file. On a host that is actually running Angie, that file exists and
         // the reload would try to validate these throwaway contents, so the case
         // is left to the live checks rather than made flaky here.
-        if std::path::Path::new("/run/angie/angie.pid").exists() {
+        if crate::proxy::pid_path().exists() {
             return;
         }
 

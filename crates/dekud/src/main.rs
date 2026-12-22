@@ -47,18 +47,18 @@ async fn main() -> Result<()> {
     // controls, and an app whose vhost is never read looks identical to one that
     // is, so this is checked rather than assumed.
     match proxy::ensure_app_config_include(&cfg.angie_conf_dir).await {
-        Ok(proxy::IncludeAction::WriteDropIn) => {
+        Ok(proxy::IncludeAction::Added) => {
             info!("added the Angie include for app configs");
         }
         Ok(proxy::IncludeAction::Unexplained) => {
             warn!(
                 conf_dir = %cfg.angie_conf_dir.display(),
-                "app configs are present but not loaded by Angie, and the include already exists; run `deku doctor`"
+                "Angie does not load the app configs; run `deku doctor`"
             );
         }
         Ok(_) => {}
         Err(error) => {
-            warn!("could not check the Angie app config include: {error}");
+            warn!("could not check the Angie app config include: {error:#}");
         }
     }
 

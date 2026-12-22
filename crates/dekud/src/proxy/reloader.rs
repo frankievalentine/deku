@@ -1,5 +1,5 @@
-use anyhow::Result;
-use std::path::Path;
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
 
 fn env_override(name: &str) -> Option<String> {
     if deku_core::dev_hooks::enabled() {
@@ -17,10 +17,17 @@ fn kill_bin() -> String {
     env_override("DEKU_KILL_BIN").unwrap_or_else(|| "kill".to_string())
 }
 
-fn pid_path() -> std::path::PathBuf {
-    env_override("DEKU_ANGIE_PID_PATH")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/run/angie/angie.pid"))
+/// Where a running Angie keeps its process id. Its packages use the first of these.
+pub fn pid_path() -> PathBuf {
+    if let Some(path) = env_override("DEKU_ANGIE_PID_PATH") {
+        return PathBuf::from(path);
+    }
+    let packaged = PathBuf::from("/run/angie.pid");
+    let nested = PathBuf::from("/run/angie/angie.pid");
+    if !packaged.exists() && nested.exists() {
+        return nested;
+    }
+    packaged
 }
 
 pub async fn validate() -> Result<()> {
@@ -174,117 +181,120 @@ pub fn missing_app_configs(expected: &[String], loaded: &[String]) -> Vec<String
         .collect()
 }
 
-/// What to do about the app config include.
+/// What was done about the app config include.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IncludeAction {
-    /// No app configs yet, so there is nothing to decide.
-    NothingToLoad,
-    /// Angie already loads them.
+    /// Angie already loads the directory.
     AlreadyLoaded,
-    /// Write the drop-in that includes the directory.
-    WriteDropIn,
-    /// A drop-in is present and the configs are still not loaded, so the
-    /// missing include is not the explanation. Leave it alone rather than
-    /// rewriting it on every start.
+    /// Includes were added, and Angie now loads it.
+    Added,
+    /// The includes are in place and Angie still does not load it.
     Unexplained,
 }
 
-/// Decide whether the app config directory needs a drop-in include.
-pub fn include_action(
-    expected: &[String],
-    loaded: &[String],
-    drop_in_exists: bool,
-) -> IncludeAction {
-    if expected.is_empty() {
-        return IncludeAction::NothingToLoad;
-    }
-    if missing_app_configs(expected, loaded).is_empty() {
-        return IncludeAction::AlreadyLoaded;
-    }
-    if drop_in_exists {
-        return IncludeAction::Unexplained;
-    }
-    IncludeAction::WriteDropIn
+/// Whether the effective configuration loads every app config, or would once there are any.
+fn loads_app_configs(conf_dir: &Path, dump: &str) -> bool {
+    let glob = format!("include {}/*.conf;", conf_dir.display());
+    let included = dump
+        .lines()
+        .any(|line| line.split_whitespace().collect::<Vec<_>>().join(" ") == glob);
+    let expected = app_config_files(conf_dir);
+    included
+        || (!expected.is_empty()
+            && missing_app_configs(&expected, &loaded_config_files(dump)).is_empty())
 }
 
-/// The drop-in that makes Angie load the app config directory.
-///
-/// It sits beside the directory rather than in it, so it is matched by the
-/// distribution's own `conf.d` include, and its name uses a character app
-/// configs cannot (app names allow only letters, digits, `-`, `_`, and `.`), so
-/// it can never be confused with an app called `deku-apps`.
-pub fn app_include_path(conf_dir: &Path) -> Option<std::path::PathBuf> {
+/// The include of the app config directory, for a configuration that loads its parent.
+fn app_include_path(conf_dir: &Path) -> Option<PathBuf> {
     Some(conf_dir.parent()?.join("deku-apps.conf"))
 }
 
-/// The drop-in's contents: one include of the app config directory.
-pub fn app_include_contents(conf_dir: &Path) -> String {
+fn app_include_contents(conf_dir: &Path) -> String {
     format!(
         "# Written by Deku so Angie loads the app vhosts. Do not edit.\ninclude {}/*.conf;\n",
         conf_dir.display()
     )
 }
 
-/// Ensure Angie loads the app config directory, returning what was done.
-///
-/// Whether the distribution's own configuration includes this subdirectory is
-/// not something Deku controls, so it is checked rather than assumed. Writing
-/// the drop-in when the directory is already included would include it twice,
-/// and Angie rejects the duplicate upstreams that would produce.
-pub async fn ensure_app_config_include(conf_dir: &Path) -> Result<IncludeAction> {
-    let expected = app_config_files(conf_dir);
-    let drop_in = app_include_path(conf_dir);
-    let drop_in_exists = drop_in.as_ref().is_some_and(|path| path.exists());
+/// The include that reaches Deku's files from `http.d`, the only directory the configuration in
+/// Angie's packages loads. App names cannot contain `+`, so no app's config has this name.
+fn bridge_path(conf_dir: &Path) -> Option<PathBuf> {
+    Some(
+        conf_dir
+            .parent()?
+            .parent()?
+            .join("http.d/deku+include.conf"),
+    )
+}
 
-    // With no configs to load there is nothing to conclude: an empty directory
-    // is indistinguishable from an unloaded one. The first config written will
-    // bring us back here.
-    if expected.is_empty() {
-        return Ok(IncludeAction::NothingToLoad);
+/// Limited to Deku's own files: anything else beside them was never loaded, and may not be valid.
+fn bridge_contents(conf_root: &Path) -> String {
+    format!(
+        "# Written by Deku so Angie loads its configuration. Do not edit.\ninclude {}/deku-*.conf;\n",
+        conf_root.display()
+    )
+}
+
+/// Make Angie load the app config directory, returning what was done.
+///
+/// Angie's packages load only `/etc/angie/http.d`, but an operator may have included Deku's
+/// directory another way, and loading it twice is an error. So the effective configuration decides
+/// what is added, and additions Angie rejects are taken back.
+pub async fn ensure_app_config_include(conf_dir: &Path) -> Result<IncludeAction> {
+    if loads_app_configs(conf_dir, &dump().await?) {
+        return Ok(IncludeAction::AlreadyLoaded);
     }
 
-    let loaded = loaded_config_files(&dump().await?);
-    let action = include_action(&expected, &loaded, drop_in_exists);
+    let mut added = Vec::new();
+    let result = add_includes(conf_dir, &mut added).await;
+    if !matches!(result, Ok(IncludeAction::Added)) {
+        for path in &added {
+            let _ = std::fs::remove_file(path);
+        }
+        return result;
+    }
 
-    if action == IncludeAction::WriteDropIn {
-        let path = drop_in.ok_or_else(|| {
-            anyhow::anyhow!(
-                "cannot place an include beside {}: it has no parent directory",
-                conf_dir.display()
-            )
-        })?;
-        std::fs::write(&path, app_include_contents(conf_dir))
-            .with_context_label(&path, "writing the Angie app config include")?;
-        tracing::info!(path = %path.display(), "added the Angie include for app configs");
+    if let Err(error) = reload().await {
+        tracing::warn!("added the app config include but could not reload Angie: {error}");
+    }
+    result
+}
 
-        // Reload so the vhosts the include just made reachable are actually
-        // loaded, rather than waiting for some later config write to happen to
-        // trigger it.
-        if let Err(error) = reload().await {
-            tracing::warn!("added the app config include but could not reload Angie: {error}");
+async fn add_includes(conf_dir: &Path, added: &mut Vec<PathBuf>) -> Result<IncludeAction> {
+    let (Some(include), Some(bridge), Some(conf_root)) = (
+        app_include_path(conf_dir),
+        bridge_path(conf_dir),
+        conf_dir.parent(),
+    ) else {
+        anyhow::bail!(
+            "cannot place an include beside {}: it has no parent directory",
+            conf_dir.display()
+        );
+    };
+
+    for (path, contents) in [
+        (include, app_include_contents(conf_dir)),
+        (bridge, bridge_contents(conf_root)),
+    ] {
+        if !path.exists() && path.parent().is_some_and(Path::is_dir) {
+            std::fs::write(&path, contents)
+                .with_context(|| format!("writing the Angie include at {}", path.display()))?;
+            added.push(path);
+        }
+        if loads_app_configs(conf_dir, &dump().await?) {
+            return Ok(IncludeAction::Added);
         }
     }
-
-    Ok(action)
-}
-
-/// A small context helper so a write failure names the file.
-trait WithContextLabel<T> {
-    fn with_context_label(self, path: &Path, what: &str) -> Result<T>;
-}
-
-impl<T> WithContextLabel<T> for std::io::Result<T> {
-    fn with_context_label(self, path: &Path, what: &str) -> Result<T> {
-        self.map_err(|error| anyhow::anyhow!("{what} at {}: {error}", path.display()))
-    }
+    Ok(IncludeAction::Unexplained)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        app_config_files, app_include_contents, app_include_path, include_action,
-        missing_app_configs, IncludeAction,
+        app_config_files, app_include_path, bridge_contents, bridge_path, loads_app_configs,
+        missing_app_configs,
     };
+    use std::path::{Path, PathBuf};
 
     fn names(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
@@ -318,53 +328,30 @@ mod tests {
     }
 
     #[test]
-    fn the_include_is_written_only_when_it_is_missing() {
-        let expected = names(&["demo.conf"]);
-        let not_loaded = names(&["/etc/angie/angie.conf"]);
+    fn an_empty_directory_counts_as_loaded_only_when_it_is_included() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let glob = format!("    include   {}/*.conf;", dir.path().display());
 
-        assert_eq!(
-            include_action(&expected, &not_loaded, false),
-            IncludeAction::WriteDropIn
-        );
-        // Already included: writing again would include the directory twice and
-        // Angie would reject the duplicate upstreams.
-        assert_eq!(
-            include_action(&expected, &loaded_with("demo.conf"), false),
-            IncludeAction::AlreadyLoaded
-        );
-        // Nothing on disk to load: an empty directory looks the same whether it
-        // is included or not, so there is nothing to decide.
-        assert_eq!(
-            include_action(&[], &not_loaded, false),
-            IncludeAction::NothingToLoad
-        );
-        // A drop-in is present and it still is not loaded, so the include is not
-        // the explanation. Rewriting it every start would hide that.
-        assert_eq!(
-            include_action(&expected, &not_loaded, true),
-            IncludeAction::Unexplained
-        );
-    }
-
-    fn loaded_with(name: &str) -> Vec<String> {
-        names(&[&format!("/etc/angie/conf.d/deku/{name}")])
+        assert!(loads_app_configs(dir.path(), &glob));
+        assert!(!loads_app_configs(dir.path(), &format!("#{glob}")));
+        assert!(!loads_app_configs(
+            dir.path(),
+            "include /etc/angie/http.d/*.conf;"
+        ));
     }
 
     #[test]
-    fn the_include_sits_beside_the_directory() {
-        let conf_dir = std::path::Path::new("/etc/angie/conf.d/deku");
+    fn the_includes_reach_the_app_configs_from_http_d() {
+        let conf_dir = Path::new("/etc/angie/conf.d/deku");
+        assert_eq!(
+            bridge_path(conf_dir),
+            Some(PathBuf::from("/etc/angie/http.d/deku+include.conf"))
+        );
+        assert!(bridge_contents(Path::new("/etc/angie/conf.d"))
+            .ends_with("include /etc/angie/conf.d/deku-*.conf;\n"));
         assert_eq!(
             app_include_path(conf_dir),
-            Some(std::path::PathBuf::from("/etc/angie/conf.d/deku-apps.conf"))
-        );
-    }
-
-    #[test]
-    fn the_include_names_the_app_config_directory() {
-        let conf_dir = std::path::Path::new("/etc/angie/conf.d/deku");
-        assert_eq!(
-            app_include_contents(conf_dir),
-            "# Written by Deku so Angie loads the app vhosts. Do not edit.\ninclude /etc/angie/conf.d/deku/*.conf;\n"
+            Some(PathBuf::from("/etc/angie/conf.d/deku-apps.conf"))
         );
     }
 }

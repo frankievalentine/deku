@@ -661,6 +661,13 @@ async fn execute_plan(
         ),
         remove_path_if_exists(&plan.layout.angie_base_conf),
     );
+    for include in angie_includes(&plan.layout.angie_conf_dir) {
+        record_result(
+            &mut summary,
+            format!("remove Angie include {}", include.display()),
+            remove_path_if_exists(&include),
+        );
+    }
     record_result(
         &mut summary,
         format!(
@@ -784,6 +791,18 @@ fn record_async_result(
     result: Result<()>,
 ) {
     record_result(summary, label, result);
+}
+
+/// The files dekud adds so that Angie loads the app configs.
+fn angie_includes(conf_dir: &Path) -> Vec<PathBuf> {
+    let Some(conf_root) = conf_dir.parent() else {
+        return Vec::new();
+    };
+    let mut includes = vec![conf_root.join("deku-apps.conf")];
+    if let Some(angie_dir) = conf_root.parent() {
+        includes.push(angie_dir.join("http.d/deku+include.conf"));
+    }
+    includes
 }
 
 fn remove_path_if_exists(path: &Path) -> Result<()> {
