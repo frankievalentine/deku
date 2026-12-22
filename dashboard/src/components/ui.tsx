@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Check, Copy, Terminal, X } from 'lucide-react';
 import {
   type ComponentProps,
@@ -140,7 +141,16 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 /** The CLI command that does the same thing as the control next to it. */
-export function Cli({ command, className = '' }: { command: string; className?: string }) {
+export function Cli({
+  command,
+  plain = false,
+  className = '',
+}: {
+  command: string;
+  /** Without its outline, for a place that already sets commands apart. */
+  plain?: boolean;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -155,7 +165,9 @@ export function Cli({ command, className = '' }: { command: string; className?: 
           setCopied(false);
         }
       }}
-      className={`group rounded-ui inline-flex min-h-[24px] max-w-full min-w-0 items-center gap-2 border border-dashed border-line-2 px-2 py-1 text-left font-mono text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink ${className}`}
+      className={`group rounded-ui inline-flex min-h-[24px] max-w-full min-w-0 items-center gap-2 px-2 py-1 text-left font-mono text-[12px] text-ink-2 hover:text-ink ${
+        plain ? '' : 'border border-dashed border-line-2 hover:border-ink-3'
+      } ${className}`}
     >
       <Terminal aria-hidden="true" className="size-3 shrink-0 text-ink-3" />
       <span className="min-w-0 truncate">{command}</span>
@@ -164,7 +176,9 @@ export function Cli({ command, className = '' }: { command: string; className?: 
       ) : (
         <Copy
           aria-hidden="true"
-          className="size-3 shrink-0 text-ink-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
+          className={`size-3 shrink-0 text-ink-3 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100 ${
+            plain ? '' : 'opacity-0'
+          }`}
         />
       )}
       <span className="sr-only" aria-live="polite">
@@ -400,7 +414,7 @@ export function ConfirmButton({
   onConfirm: () => void;
   disabled?: boolean;
   size?: 'sm' | 'md';
-  variant?: 'ghost' | 'secondary';
+  variant?: 'ghost' | 'secondary' | 'primary';
   className?: string;
   ariaLabel?: string;
 }) {
@@ -487,13 +501,13 @@ export function DestroyForm({
   const [typed, setTyped] = useState('');
   return (
     <form
-      className="rounded-ui flex flex-col gap-3 border border-bad/35 p-4"
+      className="rounded-ui flex flex-col gap-3 border border-bad/35 bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (typed === name) onDestroy();
       }}
     >
-      <p className="max-w-prose text-ink-2">{children}</p>
+      <p className="max-w-[620px] text-[13px] text-ink-2">{children}</p>
       <div className="flex flex-wrap items-end gap-2">
         <Field label={`Type ${name} to confirm`} className="w-[240px]">
           <Input
@@ -507,7 +521,7 @@ export function DestroyForm({
           {pending ? 'Destroying…' : action}
         </Button>
       </div>
-      <Cli className="self-start" command={command} />
+      <Cli plain className="-ml-2 self-start" command={command} />
     </form>
   );
 }
@@ -555,6 +569,8 @@ export function Row({ children, actions }: { children: ReactNode; actions?: Reac
 /** The section being read: the last one whose heading has passed the top of the page. */
 function useCurrentSection(items: Array<[string, string]>): string {
   const [current, setCurrent] = useState(items[0][0]);
+  const hash = useLocation({ select: (location) => location.hash });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new hash can change the answer
   useEffect(() => {
     const update = () => {
       let found = items[0][0];
@@ -564,8 +580,11 @@ function useCurrentSection(items: Array<[string, string]>): string {
       }
       // The last sections may be too short to ever reach the top.
       const { scrollHeight, clientHeight, scrollTop } = document.documentElement;
-      if (scrollTop > 0 && scrollHeight - clientHeight - scrollTop < 4) {
-        found = items[items.length - 1][0];
+      if (scrollHeight - clientHeight - scrollTop < 4) {
+        // One of them was asked for by name; otherwise the reader has reached the last.
+        const asked = items.find(([id]) => `#${id}` === window.location.hash);
+        if (asked) found = asked[0];
+        else if (scrollTop > 0) found = items[items.length - 1][0];
       }
       setCurrent(found);
     };
@@ -576,37 +595,76 @@ function useCurrentSection(items: Array<[string, string]>): string {
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
     };
-  }, [items]);
+  }, [items, hash]);
   return current;
 }
 
-/** A jump list for long settings pages; stays in view beside the sections on wide screens. */
-export function SectionNav({ items }: { items: Array<[string, string]> }) {
+export interface SectionGroup {
+  label: string;
+  items: Array<[string, string]>;
+}
+
+function JumpLink({ id, label, current }: { id: string; label: string; current: boolean }) {
+  return (
+    <li>
+      {/* A plain anchor: the router's link marks every link to this page as the current one. */}
+      <a
+        href={`#${id}`}
+        // Going to the section already in the address changes nothing, so scroll there as well.
+        onClick={() => document.getElementById(id)?.scrollIntoView()}
+        aria-current={current ? 'true' : undefined}
+        className={`rounded-ui block px-2.5 py-1 text-[13px] hover:bg-sunk hover:text-ink ${
+          current ? 'bg-sunk font-medium text-ink' : 'text-ink-2'
+        }`}
+      >
+        {label}
+      </a>
+    </li>
+  );
+}
+
+/**
+ * A jump list for long settings pages; stays in view beside the sections on wide screens. It lists
+ * every group, while `items` are the sections on the page now.
+ */
+export function SectionNav({
+  items,
+  groups,
+}: {
+  items: Array<[string, string]>;
+  groups: SectionGroup[];
+}) {
   const current = useCurrentSection(items);
   return (
-    <nav aria-label="On this page" className="hidden xl:block">
-      <ul className="sticky top-20 flex flex-col gap-px border-l border-line">
-        {items.map(([id, label]) => (
-          <li key={id}>
-            <a
-              href={`#${id}`}
-              aria-current={id === current ? 'true' : undefined}
-              className={`-ml-px block border-l py-1 pl-3 text-[12.5px] hover:border-ink-3 hover:text-ink ${
-                id === current ? 'border-ink text-ink' : 'border-transparent text-ink-3'
-              }`}
-            >
-              {label}
-            </a>
-          </li>
+    <nav aria-label="Sections" className="hidden xl:block">
+      <div className="sticky top-20 flex flex-col gap-5">
+        {groups.map((group) => (
+          <div key={group.label}>
+            <p className="mb-1.5 px-2.5 font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase">
+              {group.label}
+            </p>
+            <ul className="flex flex-col gap-px">
+              {group.items.map(([id, label]) => (
+                <JumpLink key={id} id={id} label={label} current={id === current} />
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
     </nav>
   );
 }
 
 /** The same jump list where there is no room beside the sections: a picker that stays on top. */
-export function SectionJump({ items }: { items: Array<[string, string]> }) {
+export function SectionJump({
+  items,
+  groups,
+}: {
+  items: Array<[string, string]>;
+  groups: SectionGroup[];
+}) {
   const current = useCurrentSection(items);
+  const navigate = useNavigate();
   const id = useId();
   return (
     <div className="sticky top-12 z-10 -mx-4 mb-6 border-b border-line bg-bg px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:hidden">
@@ -618,14 +676,20 @@ export function SectionJump({ items }: { items: Array<[string, string]> }) {
           id={id}
           value={current}
           onChange={(event) => {
-            document.getElementById(event.target.value)?.scrollIntoView();
+            const section = event.target.value;
+            document.getElementById(section)?.scrollIntoView();
+            void navigate({ to: '.', hash: section });
           }}
           className="w-full sm:w-[260px]"
         >
-          {items.map(([section, label]) => (
-            <option key={section} value={section}>
-              {label}
-            </option>
+          {groups.map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.items.map(([section, label]) => (
+                <option key={section} value={section}>
+                  {label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </Select>
       </div>

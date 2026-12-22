@@ -1,70 +1,108 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams } from '@tanstack/react-router';
-import { Check, Copy, Lock, LockOpen } from 'lucide-react';
-import { useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import { ArrowRight, Lock, LockOpen } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { client } from '../api/client';
 import { ReplicaStepper, ScalingChanges, useScaling } from '../components/Scaling';
+import { SecretOnce } from '../components/SecretOnce';
+import {
+  AddForm,
+  Panel,
+  PanelActions,
+  PanelItem,
+  PanelList,
+  SettingRow,
+  SettingsLayout,
+  SettingsSection,
+} from '../components/Settings';
 import {
   Button,
-  Cli,
   ConfirmButton,
   DestroyForm,
   Dot,
   Field,
   Input,
-  Row,
-  Section,
-  SectionJump,
-  SectionNav,
+  type SectionGroup,
   Select,
   type Tone,
-  toast,
 } from '../components/ui';
 import { useAction } from '../lib/actions';
 import { relative, useNow } from '../lib/format';
 import { q } from '../lib/queries';
 import type { AppDetail, AuthConfig, Domain, ProcessRecord, Redirect } from '../lib/types';
 
-const SECTIONS: Array<[string, string]> = [
-  ['domains', 'Domains and HTTPS'],
-  ['ports', 'Ports'],
-  ['access', 'Access'],
-  ['redirects', 'Redirects'],
-  ['maintenance', 'Maintenance'],
-  ['processes', 'Processes'],
-  ['environments', 'Environments'],
-  ['tokens', 'Deploy tokens'],
-  ['storage', 'Storage'],
-  ['networks', 'Networks'],
-  ['cron', 'Scheduled jobs'],
-  ['danger', 'Danger zone'],
+const GROUPS: SectionGroup[] = [
+  {
+    label: 'Traffic',
+    items: [
+      ['domains', 'Domains and HTTPS'],
+      ['ports', 'Ports'],
+      ['access', 'Access'],
+      ['redirects', 'Redirects'],
+      ['maintenance', 'Maintenance'],
+    ],
+  },
+  {
+    label: 'Runtime',
+    items: [
+      ['processes', 'Processes'],
+      ['cron', 'Scheduled jobs'],
+      ['environments', 'Environments'],
+      ['storage', 'Storage'],
+      ['networks', 'Networks'],
+    ],
+  },
+  {
+    label: 'Manage',
+    items: [
+      ['tokens', 'Deploy tokens'],
+      ['danger', 'Danger zone'],
+    ],
+  },
 ];
 
+/** One group of sections at a time. The address names a section, and that picks its group. */
 export function AppSettings() {
   const { app } = useParams({ from: '/apps/$app' });
+  const hash = useLocation({ select: (location) => location.hash });
   const detail = useQuery(q.app(app));
   const data = detail.data;
+  const loaded = Boolean(data);
+
+  // The section exists only once the app has loaded and its group is showing.
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash)?.scrollIntoView();
+  }, [loaded, hash]);
+
   if (!data) return <div className="h-40" />;
 
+  const group = GROUPS.find(({ items }) => items.some(([id]) => id === hash)) ?? GROUPS[0];
+
   return (
-    <div className="grid xl:grid-cols-[minmax(0,1fr)_180px] xl:gap-10">
-      <SectionJump items={SECTIONS} />
-      <div className="flex max-w-[880px] min-w-0 flex-col gap-12">
-        <Domains app={app} data={data} />
-        <Ports app={app} data={data} />
-        <Access app={app} data={data} />
-        <Redirects app={app} data={data} />
-        <Maintenance app={app} data={data} />
-        <Processes key={app} app={app} data={data} />
-        <Environments app={app} data={data} />
-        <DeployTokens app={app} data={data} />
-        <Storage app={app} data={data} />
-        <Networks app={app} data={data} />
-        <ScheduledJobs app={app} data={data} />
-        <DangerZone app={app} />
-      </div>
-      <SectionNav items={SECTIONS} />
-    </div>
+    <SettingsLayout items={group.items} groups={GROUPS}>
+      {group.label === 'Traffic' ? (
+        <>
+          <Domains app={app} data={data} />
+          <Ports app={app} data={data} />
+          <Access app={app} data={data} />
+          <Redirects app={app} data={data} />
+          <Maintenance app={app} data={data} />
+        </>
+      ) : group.label === 'Runtime' ? (
+        <>
+          <Processes key={app} app={app} data={data} />
+          <ScheduledJobs app={app} data={data} />
+          <Environments app={app} data={data} />
+          <Storage app={app} data={data} />
+          <Networks app={app} data={data} />
+        </>
+      ) : (
+        <>
+          <DeployTokens app={app} data={data} />
+          <DangerZone app={app} />
+        </>
+      )}
+    </SettingsLayout>
   );
 }
 
@@ -117,7 +155,7 @@ function domainStatus(
     case 'off':
       return { tone: 'idle', text: 'HTTP only' };
     default:
-      return { tone: 'idle', text: 'HTTP. Automatic certificates are off for this host.' };
+      return { tone: 'warn', text: 'HTTP. Automatic certificates are off for this host.' };
   }
 }
 
@@ -139,109 +177,121 @@ function Domains({ app, data }: Props) {
   const manualInUse = data.domains.some((domain) => domain.mode === 'manual');
 
   return (
-    <Section
+    <SettingsSection
       id="domains"
       title="Domains and HTTPS"
-      actions={<Cli command={`deku domains add ${app} <hostname>`} />}
+      description="Point a domain's DNS at this server and Deku requests its certificate and keeps it renewed."
     >
-      <p className="max-w-prose text-ink-2">
-        Point a domain's DNS at this server and Deku requests its certificate and keeps it renewed.
-      </p>
-      <ul className="mt-3">
-        {data.domains.map((domain) => {
-          const status = domainStatus(domain, data.certificate, now);
-          return (
-            <Row
-              key={domain.hostname}
-              actions={
-                <>
-                  {domain.state === 'failed' || domain.state === 'checking' ? (
-                    <Button
-                      size="sm"
-                      onClick={() => retry.mutate(domain.hostname)}
-                      disabled={retry.isPending}
-                    >
-                      Retry now
-                    </Button>
-                  ) : null}
-                  <Select
-                    aria-label={`How ${domain.hostname} gets its certificate`}
-                    value={domain.mode}
-                    onChange={(event) =>
-                      mode.mutate({
-                        host: domain.hostname,
-                        value: event.target.value as Domain['mode'],
-                      })
-                    }
-                    className="h-7 text-[12.5px]"
-                  >
-                    <option value="auto">Automatic</option>
-                    <option value="manual">Installed</option>
-                    <option value="off">HTTP only</option>
-                  </Select>
-                  <ConfirmButton
-                    label="Remove"
-                    confirmLabel="Stop serving this domain"
-                    onConfirm={() => remove.mutate(domain.hostname)}
-                  />
-                </>
-              }
-            >
-              <span className="flex items-center gap-2">
-                {domain.tls === 'active' ? (
-                  <Lock className="size-3.5 shrink-0 text-ok" aria-label="HTTPS" />
-                ) : (
-                  <LockOpen className="size-3.5 shrink-0 text-ink-3" aria-label="HTTP" />
-                )}
-                <span className="min-w-0 font-medium break-all">{domain.hostname}</span>
-              </span>
-              <span className="mt-0.5 flex items-start gap-1.5 pl-[22px] text-[12.5px] text-ink-2">
-                <Dot tone={status.tone} pulse={domain.state === 'issuing'} className="mt-[5px]" />
-                <span>{status.text}</span>
-              </span>
-            </Row>
-          );
-        })}
-        {data.domains.length === 0 ? (
-          <li className="py-2 text-ink-2">
-            No domains yet. Add the hostname your users will visit.
-          </li>
-        ) : null}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add.mutate(hostname, { onSuccess: () => setHostname('') });
-        }}
+      <Panel
+        commands={[
+          `deku domains add ${app} ${hostname.trim() || '<hostname>'}`,
+          `deku domains tls ${app} <domain> auto|manual|off`,
+        ]}
       >
-        <Field
-          label="Hostname"
-          className="flex-1 basis-[200px]"
-          hint="Point its DNS record at this server first."
+        <PanelList empty="No domains yet. Add the hostname your users will visit.">
+          {data.domains.map((domain) => {
+            const status = domainStatus(domain, data.certificate, now);
+            return (
+              <PanelItem
+                key={domain.hostname}
+                actions={
+                  <>
+                    {domain.state === 'failed' || domain.state === 'checking' ? (
+                      <Button
+                        size="sm"
+                        onClick={() => retry.mutate(domain.hostname)}
+                        disabled={retry.isPending}
+                      >
+                        Retry now
+                      </Button>
+                    ) : null}
+                    <Select
+                      aria-label={`How ${domain.hostname} gets its certificate`}
+                      value={domain.mode}
+                      onChange={(event) =>
+                        mode.mutate({
+                          host: domain.hostname,
+                          value: event.target.value as Domain['mode'],
+                        })
+                      }
+                      className="h-7 text-[12.5px]"
+                    >
+                      <option value="auto">Automatic</option>
+                      <option value="manual">Installed</option>
+                      <option value="off">HTTP only</option>
+                    </Select>
+                    <ConfirmButton
+                      label="Remove"
+                      confirmLabel="Stop serving this domain"
+                      onConfirm={() => remove.mutate(domain.hostname)}
+                    />
+                  </>
+                }
+              >
+                <span className="flex items-center gap-2">
+                  {domain.tls === 'active' ? (
+                    <Lock className="size-3.5 shrink-0 text-ok" aria-label="HTTPS" />
+                  ) : (
+                    <LockOpen className="size-3.5 shrink-0 text-ink-3" aria-label="HTTP" />
+                  )}
+                  <span className="min-w-0 text-[13px] font-medium break-all">
+                    {domain.hostname}
+                  </span>
+                </span>
+                <span className="mt-0.5 flex items-start gap-1.5 pl-[22px] text-[12.5px] text-ink-2">
+                  <Dot tone={status.tone} pulse={domain.state === 'issuing'} className="mt-[5px]" />
+                  <span>{status.text}</span>
+                </span>
+              </PanelItem>
+            );
+          })}
+        </PanelList>
+        {data.domains.some((domain) => domain.state === 'pending') ? (
+          <p className="px-4 py-3 text-[12.5px] text-ink-2">
+            <Link
+              to="/settings"
+              hash="certificates"
+              className="text-ink underline underline-offset-[3px]"
+            >
+              Turn on automatic certificates
+            </Link>{' '}
+            to serve these domains over HTTPS.
+          </p>
+        ) : null}
+        {manualInUse ? (
+          <p className="px-4 py-3 text-[12.5px] text-ink-2">
+            Installed certificates are read from{' '}
+            <span className="font-mono break-all text-ink">
+              {data.certificate.path.replace(/\.crt$/, '.{crt,key}')}
+            </span>
+            . Deku serves them but does not renew them.
+          </p>
+        ) : null}
+        <AddForm
+          label="Add domain"
+          submit="Add domain"
+          ready={Boolean(hostname.trim())}
+          pending={add.isPending}
+          onSubmit={(done) =>
+            add.mutate(hostname, {
+              onSuccess: () => {
+                setHostname('');
+                done();
+              },
+            })
+          }
         >
-          <Input
-            mono
-            value={hostname}
-            onChange={(e) => setHostname(e.target.value)}
-            placeholder="shop.example.com"
-          />
-        </Field>
-        <Button type="submit" className="mt-6" disabled={!hostname.trim() || add.isPending}>
-          Add domain
-        </Button>
-      </form>
-      {manualInUse ? (
-        <p className="rounded-ui mt-4 border border-line p-3.5 text-[13px] text-ink-2">
-          Installed certificates are read from{' '}
-          <span className="font-mono text-ink">
-            {data.certificate.path.replace(/\.crt$/, '.{crt,key}')}
-          </span>
-          . Deku serves them but does not renew them.
-        </p>
-      ) : null}
-      <Cli className="mt-3" command={`deku domains tls ${app} <domain> auto|manual|off`} />
-    </Section>
+          <Field label="Hostname" hint="Point its DNS record at this server first.">
+            <Input
+              mono
+              value={hostname}
+              onChange={(e) => setHostname(e.target.value)}
+              placeholder="shop.example.com"
+            />
+          </Field>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -256,66 +306,70 @@ function Ports({ app, data }: Props) {
   const valid = Number(hostPort) > 0 && Number(containerPort) > 0;
 
   return (
-    <Section id="ports" title="Ports">
-      <p className="max-w-prose text-ink-2">
-        Which port the app listens on inside its container, for each public port the proxy serves.
-      </p>
-      <ul className="mt-3">
-        {data.ports.map((port) => (
-          <Row
-            key={port.id}
-            actions={
-              <ConfirmButton
-                label="Remove"
-                confirmLabel="Remove mapping"
-                onConfirm={() => remove.mutate(port.id)}
+    <SettingsSection
+      id="ports"
+      title="Ports"
+      description="Which port the app listens on inside its container, for each public port the proxy serves."
+    >
+      <Panel>
+        <PanelList empty="No mappings. The first deploy adds one from the port in deku.toml or the image.">
+          {data.ports.map((port) => (
+            <PanelItem
+              key={port.id}
+              actions={
+                <ConfirmButton
+                  label="Remove"
+                  confirmLabel="Remove mapping"
+                  onConfirm={() => remove.mutate(port.id)}
+                />
+              }
+            >
+              <span className="font-mono text-[12.5px]">
+                {port.host_port} <span className="text-ink-3">to container port</span>{' '}
+                {port.container_port}
+              </span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Add port mapping"
+          submit="Add mapping"
+          ready={valid}
+          pending={add.isPending}
+          onSubmit={(done) => add.mutate(undefined, { onSuccess: done })}
+        >
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Public port">
+              <Input
+                mono
+                inputMode="numeric"
+                value={hostPort}
+                onChange={(e) => setHostPort(e.target.value)}
               />
-            }
-          >
-            <span className="font-mono text-[12.5px]">
-              {port.host_port} <span className="text-ink-3">to container port</span>{' '}
-              {port.container_port}
-            </span>
-          </Row>
-        ))}
-        {data.ports.length === 0 ? (
-          <li className="py-2 text-ink-2">
-            No mappings. The first deploy adds one from the port in deku.toml or the image.
-          </li>
-        ) : null}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (valid) add.mutate(undefined);
-        }}
-      >
-        <Field label="Public port">
-          <Input
-            mono
-            inputMode="numeric"
-            className="w-24"
-            value={hostPort}
-            onChange={(e) => setHostPort(e.target.value)}
-          />
-        </Field>
-        <Field label="Container port">
-          <Input
-            mono
-            inputMode="numeric"
-            className="w-28"
-            value={containerPort}
-            onChange={(e) => setContainerPort(e.target.value)}
-          />
-        </Field>
-        <Button type="submit" className="mt-6" disabled={!valid || add.isPending}>
-          Add mapping
-        </Button>
-      </form>
-    </Section>
+            </Field>
+            <Field label="Container port">
+              <Input
+                mono
+                inputMode="numeric"
+                value={containerPort}
+                onChange={(e) => setContainerPort(e.target.value)}
+              />
+            </Field>
+          </div>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
+
+/** The daemon refuses a shorter one. */
+const MIN_PASSWORD = 8;
+
+const ACCESS: Array<[AuthConfig['mode'], string, string]> = [
+  ['none', 'Anyone', 'No sign-in.'],
+  ['basic', 'Username and password', 'The browser asks for one shared sign-in.'],
+  ['forward', 'Another service decides', 'Each request is sent to your auth service first.'],
+];
 
 function Access({ app, data }: Props) {
   const [mode, setMode] = useState<AuthConfig['mode']>(data.auth.mode);
@@ -336,92 +390,113 @@ function Access({ app, data }: Props) {
       : mode === 'forward'
         ? `deku auth forward ${app} --url ${url || '<url>'}`
         : `deku auth disable ${app}`;
+  const changed =
+    mode !== data.auth.mode ||
+    (data.auth.mode === 'basic' && (username !== data.auth.username || password !== '')) ||
+    (data.auth.mode === 'forward' && url !== data.auth.url);
+
+  const ready =
+    mode === 'basic'
+      ? username.trim() !== '' && password.length >= MIN_PASSWORD
+      : mode === 'forward'
+        ? url.trim() !== ''
+        : true;
 
   return (
-    <Section id="access" title="Access">
-      <p className="max-w-prose text-ink-2">
-        Who can reach the app. The proxy checks every request.
-      </p>
-      <form
-        className="mt-3 flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.mutate(next, { onSuccess: () => setPassword('') });
-        }}
-      >
-        <fieldset className="flex flex-wrap gap-2">
-          <legend className="sr-only">Access mode</legend>
-          {(
-            [
-              ['none', 'Anyone'],
-              ['basic', 'Username and password'],
-              ['forward', 'Another service decides'],
-            ] as const
-          ).map(([value, label]) => (
-            <label
-              key={value}
-              className={`rounded-ui cursor-pointer border px-3 py-1.5 text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent pointer-coarse:py-2.5 ${
-                mode === value
-                  ? 'border-ink-3 bg-sunk text-ink'
-                  : 'border-line text-ink-2 hover:text-ink'
-              }`}
-            >
-              <input
-                type="radio"
-                name="access"
-                value={value}
-                checked={mode === value}
-                onChange={() => setMode(value)}
-                className="sr-only"
-              />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        {mode === 'basic' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Username">
-              <Input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="off"
-              />
-            </Field>
-            <Field label="Password" hint="Saving sets this password; the old one stops working.">
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-              />
-            </Field>
-          </div>
-        ) : null}
-        {mode === 'forward' ? (
-          <Field
-            label="Auth service URL"
-            hint="Each request is sent here first. A 2xx response lets it through; anything else is refused."
-          >
-            <Input
-              mono
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="http://deku-auth-proxy:4180/oauth2/auth"
-            />
-          </Field>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={save.isPending}>
-            Save access
-          </Button>
-          <Cli command={cli} />
-        </div>
-      </form>
-    </Section>
+    <SettingsSection
+      id="access"
+      title="Access"
+      description="Who can reach the app. The proxy checks every request."
+    >
+      <Panel commands={[cli]}>
+        <form
+          className="divide-y divide-line"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save.mutate(next, { onSuccess: () => setPassword('') });
+          }}
+        >
+          <fieldset className="divide-y divide-line">
+            <legend className="sr-only">Access mode</legend>
+            {ACCESS.map(([value, label, hint]) => (
+              <div key={value}>
+                <label className="flex cursor-pointer items-start gap-3 px-4 py-2.5">
+                  <input
+                    type="radio"
+                    name="access"
+                    value={value}
+                    checked={mode === value}
+                    onChange={() => setMode(value)}
+                    className="mt-0.5 size-4 shrink-0 accent-[var(--accent-fill)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium">{label}</span>
+                    <span className="block text-[12.5px] text-ink-2">{hint}</span>
+                  </span>
+                </label>
+                {value === 'basic' && mode === 'basic' ? (
+                  <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2 sm:pl-11">
+                    <Field label="Username">
+                      <Input
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field
+                      label="Password"
+                      hint={
+                        data.auth.mode === 'basic'
+                          ? `Needed to save a change. Replaces the current one; at least ${MIN_PASSWORD} characters.`
+                          : `At least ${MIN_PASSWORD} characters.`
+                      }
+                    >
+                      <Input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+                {value === 'forward' && mode === 'forward' ? (
+                  <div className="px-4 pb-4 sm:pl-11">
+                    <Field
+                      label="Auth service URL"
+                      hint="A 2xx response lets the request through; anything else is refused."
+                    >
+                      <Input
+                        mono
+                        value={url}
+                        onChange={(e) => setUrl(e.target.value)}
+                        placeholder="http://deku-auth-proxy:4180/oauth2/auth"
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </fieldset>
+          {changed ? (
+            <PanelActions>
+              <Button type="submit" disabled={!ready || save.isPending}>
+                Save access
+              </Button>
+            </PanelActions>
+          ) : null}
+        </form>
+      </Panel>
+    </SettingsSection>
   );
 }
 
-const CODES: Redirect['code'][] = [301, 302, 307, 308];
+const CODES: Array<[Redirect['code'], string]> = [
+  [301, '301 permanent'],
+  [302, '302 temporary'],
+  [307, '307 temporary, same method'],
+  [308, '308 permanent, same method'],
+];
 
 function Redirects({ app, data }: Props) {
   const [from, setFrom] = useState('');
@@ -434,79 +509,85 @@ function Redirects({ app, data }: Props) {
   const remove = useAction((id: string) => client.removeRedirect(app, id), 'Redirect removed');
 
   return (
-    <Section id="redirects" title="Redirects" meta={data.redirects.length}>
-      <p className="max-w-prose text-ink-2">
-        Send an old path somewhere new. Each entry matches one exact path.
-      </p>
-      <ul className="mt-3">
-        {data.redirects.map((redirect) => (
-          <Row
-            key={redirect.id}
-            actions={
-              <ConfirmButton
-                label="Remove"
-                confirmLabel="Remove redirect"
-                onConfirm={() => remove.mutate(redirect.id)}
-              />
-            }
-          >
-            <span className="font-mono text-[12.5px]">
-              {redirect.from} <span className="text-ink-3">→</span> {redirect.to}{' '}
-              <span className="text-ink-3">{redirect.code}</span>
-            </span>
-          </Row>
-        ))}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add.mutate(undefined, {
-            onSuccess: () => {
-              setFrom('');
-              setTo('');
-            },
-          });
-        }}
+    <SettingsSection
+      id="redirects"
+      title="Redirects"
+      description="Send an old path somewhere new. Each entry matches one exact path."
+    >
+      <Panel
+        commands={[
+          `deku redirects add ${app} ${from.trim() || '<path>'} ${to.trim() || '<target>'} --code ${code}`,
+        ]}
       >
-        <Field label="Path">
-          <Input
-            mono
-            className="w-44"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            placeholder="/old-pricing"
-          />
-        </Field>
-        <Field label="Send to" className="flex-1 basis-[180px]">
-          <Input mono value={to} onChange={(e) => setTo(e.target.value)} placeholder="/pricing" />
-        </Field>
-        <Field label="Status">
-          <Select
-            value={code}
-            onChange={(e) => setCode(Number(e.target.value) as Redirect['code'])}
-          >
-            {CODES.map((value) => (
-              <option key={value} value={value}>
-                {value}
-                {value === 301 ? ' permanent' : value === 302 ? ' temporary' : ''}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Button
-          type="submit"
-          className="mt-6"
-          disabled={!from.trim() || !to.trim() || add.isPending}
+        <PanelList empty="No redirects.">
+          {data.redirects.map((redirect) => (
+            <PanelItem
+              key={redirect.id}
+              actions={
+                <ConfirmButton
+                  label="Remove"
+                  confirmLabel="Remove redirect"
+                  onConfirm={() => remove.mutate(redirect.id)}
+                />
+              }
+            >
+              <span className="flex flex-wrap items-center gap-x-2 font-mono text-[12.5px]">
+                <span className="min-w-0 break-all">{redirect.from}</span>
+                <ArrowRight aria-label="to" className="size-3 shrink-0 text-ink-3" />
+                <span className="min-w-0 break-all">{redirect.to}</span>
+                <span className="text-ink-3">{redirect.code}</span>
+              </span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Add redirect"
+          submit="Add redirect"
+          ready={Boolean(from.trim() && to.trim())}
+          pending={add.isPending}
+          onSubmit={(done) =>
+            add.mutate(undefined, {
+              onSuccess: () => {
+                setFrom('');
+                setTo('');
+                done();
+              },
+            })
+          }
         >
-          Add redirect
-        </Button>
-      </form>
-      <Cli
-        className="mt-3"
-        command={`deku redirects add ${app} ${from.trim() || '<path>'} ${to.trim() || '<target>'} --code ${code}`}
-      />
-    </Section>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Path">
+              <Input
+                mono
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+                placeholder="/old-pricing"
+              />
+            </Field>
+            <Field label="Send to">
+              <Input
+                mono
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                placeholder="/pricing"
+              />
+            </Field>
+            <Field label="Status">
+              <Select
+                value={code}
+                onChange={(e) => setCode(Number(e.target.value) as Redirect['code'])}
+              >
+                {CODES.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -516,57 +597,61 @@ function Maintenance({ app, data }: Props) {
     (_, on) => (on ? 'Maintenance page is on' : 'Maintenance page is off')
   );
   return (
-    <Section id="maintenance" title="Maintenance">
-      <div className="flex flex-wrap items-center gap-4">
-        <p className="max-w-prose flex-1 basis-[220px] text-ink-2">
-          Serve a maintenance page instead of the app. Replicas keep running, so turning it off is
-          instant.
-        </p>
-        <Button
-          variant={data.maintenance ? 'primary' : 'secondary'}
-          onClick={() => toggle.mutate(!data.maintenance)}
-          disabled={toggle.isPending}
-          aria-pressed={data.maintenance}
+    <SettingsSection id="maintenance" title="Maintenance">
+      <Panel commands={[`deku maintenance ${data.maintenance ? 'off' : 'on'} ${app}`]}>
+        <SettingRow
+          as="div"
+          label={
+            <span className="inline-flex items-center gap-2">
+              <Dot tone={data.maintenance ? 'warn' : 'idle'} />
+              {data.maintenance ? 'Visitors see the maintenance page' : 'Off'}
+            </span>
+          }
+          hint="Serves a maintenance page instead of the app. Replicas keep running, so turning it off is instant."
         >
-          {data.maintenance ? 'Turn off maintenance' : 'Turn on maintenance'}
-        </Button>
-      </div>
-      <Cli
-        className="mt-3"
-        command={`deku maintenance ${data.maintenance ? 'off' : 'on'} ${app}`}
-      />
-    </Section>
+          <Button
+            onClick={() => toggle.mutate(!data.maintenance)}
+            disabled={toggle.isPending}
+            className="self-start sm:self-end"
+          >
+            {data.maintenance ? 'Turn off maintenance' : 'Turn on maintenance'}
+          </Button>
+        </SettingRow>
+      </Panel>
+    </SettingsSection>
   );
 }
 
 function Processes({ app, data }: Props) {
   const scaling = useScaling(app, data.processes);
   return (
-    <Section
+    <SettingsSection
       id="processes"
       title="Processes"
-      actions={<Cli command={`deku ps scale ${app} web=2`} />}
+      description="How many copies of each process run, and the most memory and CPU each copy may use. New limits apply from the next deploy."
     >
-      {data.processes.length === 0 ? (
-        <p className="text-ink-2">
-          Processes appear after the first deploy, from the Procfile or the image.
-        </p>
-      ) : (
-        <>
-          <ul>
-            {data.processes.map((process) => (
-              <ProcessSettings
-                key={process.process_type}
-                app={app}
-                process={process}
-                scaling={scaling}
-              />
-            ))}
-          </ul>
-          <ScalingChanges scaling={scaling} />
-        </>
-      )}
-    </Section>
+      <Panel
+        commands={[
+          `deku ps scale ${app} ${
+            data.processes
+              .map((process) => `${process.process_type}=${scaling.wanted(process)}`)
+              .join(' ') || '<process>=<count>'
+          }`,
+        ]}
+      >
+        <PanelList empty="Processes appear after the first deploy, from the Procfile or the image.">
+          {data.processes.map((process) => (
+            <ProcessSettings
+              key={process.process_type}
+              app={app}
+              process={process}
+              scaling={scaling}
+            />
+          ))}
+        </PanelList>
+      </Panel>
+      <ScalingChanges scaling={scaling} />
+    </SettingsSection>
   );
 }
 
@@ -591,46 +676,128 @@ function ProcessSettings({
       ),
     `Limits saved for ${process.process_type}. The next deploy applies them.`
   );
+  const changed =
+    memory.trim() !== (process.memory_limit ?? '') ||
+    cpu.trim() !== (process.cpu_limit?.toString() ?? '');
   return (
-    <li className="flex flex-col gap-3 border-b border-line py-4 last:border-b-0">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <span className="w-[110px] font-mono font-medium">{process.process_type}</span>
-        <ReplicaStepper process={process} scaling={scaling} />
-        <span className="text-[12.5px] text-ink-3">
-          {process.healthy} of {process.replicas} running
-        </span>
-      </div>
+    <li>
       <form
-        className="flex flex-wrap items-start gap-2 sm:pl-[134px]"
+        className="grid grid-cols-2 items-start gap-x-5 gap-y-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto_132px_132px]"
         onSubmit={(event) => {
           event.preventDefault();
           save.mutate(undefined);
         }}
       >
-        <Field label="Memory limit" hint="Such as 512m or 1g. Empty for none.">
+        <div className="min-w-0">
+          <span className="block font-mono text-[13px] font-medium">{process.process_type}</span>
+          <span className="block text-[12.5px] text-ink-2">
+            {process.healthy} of {process.replicas} running
+          </span>
+        </div>
+        <div className="flex flex-col items-start gap-1.5">
+          <span aria-hidden="true" className="text-[12.5px] leading-[18px] font-medium">
+            Replicas
+          </span>
+          <ReplicaStepper process={process} scaling={scaling} />
+        </div>
+        <Field label="Memory limit" hint="Such as 512m or 1g">
           <Input
             mono
-            className="w-32"
             value={memory}
             onChange={(e) => setMemory(e.target.value)}
             placeholder="none"
           />
         </Field>
-        <Field label="CPU limit" hint="Cores, such as 0.5.">
+        <Field label="CPU limit" hint="Cores, such as 0.5">
           <Input
             mono
-            className="w-28"
             inputMode="decimal"
             value={cpu}
             onChange={(e) => setCpu(e.target.value)}
             placeholder="none"
           />
         </Field>
-        <Button type="submit" className="mt-6" size="md" disabled={save.isPending}>
-          Save limits
-        </Button>
+        {changed ? (
+          <div className="col-span-full flex justify-end">
+            <Button type="submit" disabled={save.isPending}>
+              Save limits
+            </Button>
+          </div>
+        ) : null}
       </form>
     </li>
+  );
+}
+
+function ScheduledJobs({ app, data }: Props) {
+  const [schedule, setSchedule] = useState('');
+  const [command, setCommand] = useState('');
+  const add = useAction(() => client.addCron(app, schedule, command), 'Job scheduled');
+  const remove = useAction((id: string) => client.removeCron(app, id), 'Job removed');
+  return (
+    <SettingsSection
+      id="cron"
+      title="Scheduled jobs"
+      description="Commands that run on a schedule in a fresh container from the app's image."
+    >
+      <Panel
+        commands={[
+          `deku cron add ${app} '${schedule.trim() || '0 3 * * *'}' '${command.trim() || '<command>'}'`,
+        ]}
+      >
+        <PanelList empty="No scheduled jobs.">
+          {data.cron.map((job) => (
+            <PanelItem
+              key={job.id}
+              actions={
+                <ConfirmButton
+                  label="Remove"
+                  confirmLabel="Remove job"
+                  onConfirm={() => remove.mutate(job.id)}
+                />
+              }
+            >
+              <span className="block font-mono text-[12.5px] break-all">{job.command}</span>
+              <span className="block font-mono text-[12px] text-ink-3">{job.schedule}</span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Add job"
+          submit="Add job"
+          ready={Boolean(schedule.trim() && command.trim())}
+          pending={add.isPending}
+          onSubmit={(done) =>
+            add.mutate(undefined, {
+              onSuccess: () => {
+                setSchedule('');
+                setCommand('');
+                done();
+              },
+            })
+          }
+        >
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <Field label="Schedule" hint="Minute, hour, day, month, weekday.">
+              <Input
+                mono
+                value={schedule}
+                onChange={(e) => setSchedule(e.target.value)}
+                placeholder="0 3 * * *"
+              />
+            </Field>
+            <Field label="Command">
+              <Input
+                mono
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                placeholder="bun run jobs/cleanup.ts"
+              />
+            </Field>
+          </div>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -645,158 +812,65 @@ function Environments({ app, data }: Props) {
     'Environment removed'
   );
   return (
-    <Section
+    <SettingsSection
       id="environments"
       title="Environments"
-      actions={<Cli command={`deku env create ${app} staging`} />}
+      description="Staging and preview targets for the same app. Each one has its own hostname, its own live release, and config that can override the app-wide values."
     >
-      <p className="max-w-prose text-ink-2">
-        Staging and preview targets for the same app. Each one has its own hostname, its own live
-        release, and config that can override the app-wide values.
-      </p>
-      <ul className="mt-3">
-        {data.environments.map((env) => (
-          <Row
-            key={env.slug}
-            actions={
-              env.slug === 'production' ? (
-                <span className="text-[12px] text-ink-3">Always present</span>
-              ) : (
-                <ConfirmButton
-                  label="Remove"
-                  confirmLabel="Remove environment"
-                  onConfirm={() => remove.mutate(env.slug)}
-                />
-              )
-            }
-          >
-            <span className="block font-mono text-[13px] font-medium">{env.slug}</span>
-            <span className="block text-[12.5px] break-words text-ink-3">
-              {[
-                env.hostname,
-                env.live_release ? `release ${env.live_release}` : 'nothing deployed yet',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-          </Row>
-        ))}
-        {data.environments.length === 0 ? (
-          <li className="py-2 text-ink-2">Only production so far.</li>
-        ) : null}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add.mutate(slug.trim(), { onSuccess: () => setSlug('') });
-        }}
-      >
-        <Field label="Name" hint="Lowercase, such as staging or preview.">
-          <Input
-            mono
-            className="w-48"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="staging"
-          />
-        </Field>
-        <Button type="submit" className="mt-6" disabled={!slug.trim() || add.isPending}>
-          Create environment
-        </Button>
-      </form>
-    </Section>
-  );
-}
-
-function DeployTokens({ app, data }: Props) {
-  const now = useNow();
-  const [name, setName] = useState('');
-  const [secret, setSecret] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const create = useAction((label: string) => client.createToken(app, label), 'Token created');
-  const revoke = useAction((id: string) => client.revokeToken(app, id), 'Token revoked');
-
-  return (
-    <Section id="tokens" title="Deploy tokens" meta={data.tokens.length}>
-      <p className="max-w-prose text-ink-2">
-        Let CI deploy this app, and only this app, without the dashboard token.
-      </p>
-      {secret ? (
-        <div className="rounded-ui mt-3 border border-accent/40 bg-accent-wash/40 p-3.5">
-          <p className="text-[13px] font-medium">Copy the token now. It is not shown again.</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <code className="rounded-ui min-w-0 flex-1 break-all border border-line bg-surface px-2.5 py-1.5 font-mono text-[12.5px]">
-              {secret}
-            </code>
-            <Button
-              size="sm"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(secret);
-                  setCopied(true);
-                } catch {
-                  toast('Select the token and copy it', 'warn');
-                }
-              }}
+      <Panel commands={[`deku env create ${app} ${slug.trim() || 'staging'}`]}>
+        <PanelList empty="Only production so far.">
+          {data.environments.map((env) => (
+            <PanelItem
+              key={env.slug}
+              actions={
+                env.slug === 'production' ? (
+                  <span className="pr-2 text-[12.5px] text-ink-3">Always present</span>
+                ) : (
+                  <ConfirmButton
+                    label="Remove"
+                    confirmLabel="Remove environment"
+                    onConfirm={() => remove.mutate(env.slug)}
+                  />
+                )
+              }
             >
-              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              {copied ? 'Copied' : 'Copy token'}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <ul className="mt-3">
-        {data.tokens.map((token) => (
-          <Row
-            key={token.id}
-            actions={
-              <ConfirmButton
-                label="Revoke"
-                confirmLabel="Revoke; CI using it fails"
-                onConfirm={() => revoke.mutate(token.id)}
-              />
-            }
-          >
-            <span className="block font-medium">{token.name}</span>
-            <span className="block text-[12.5px] text-ink-3">
-              <span className="font-mono">{token.prefix}…</span> · created{' '}
-              {relative(token.created_at, now)} ·{' '}
-              {token.last_used_at ? `last used ${relative(token.last_used_at, now)}` : 'never used'}
-            </span>
-          </Row>
-        ))}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          create.mutate(name, {
-            onSuccess: (result) => {
-              setSecret(result.secret);
-              setCopied(false);
-              setName('');
-            },
-          });
-        }}
-      >
-        <Field label="Name" hint="Where it will be used, such as github-actions.">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-56"
-            placeholder="github-actions"
-          />
-        </Field>
-        <Button type="submit" className="mt-6" disabled={!name.trim() || create.isPending}>
-          Create token
-        </Button>
-      </form>
-      <Cli
-        className="mt-3"
-        command={`deku deploy token create ${app} --name ${name.trim() || 'ci'}`}
-      />
-    </Section>
+              <span className="block font-mono text-[13px] font-medium">{env.slug}</span>
+              <span className="block text-[12.5px] break-words text-ink-2">
+                {[
+                  env.hostname,
+                  env.live_release ? `release ${env.live_release}` : 'nothing deployed yet',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Create environment"
+          submit="Create environment"
+          ready={Boolean(slug.trim())}
+          pending={add.isPending}
+          onSubmit={(done) =>
+            add.mutate(slug.trim(), {
+              onSuccess: () => {
+                setSlug('');
+                done();
+              },
+            })
+          }
+        >
+          <Field label="Name" hint="Lowercase, such as staging or preview.">
+            <Input
+              mono
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="staging"
+            />
+          </Field>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -814,116 +888,123 @@ function Storage({ app, data }: Props) {
   const unlink = useAction(() => client.unlinkObjectStore(app), 'Object store unlinked');
 
   return (
-    <Section id="storage" title="Storage">
-      <h3 className="text-[13px] font-semibold">Persistent directories</h3>
-      <p className="mt-1 max-w-prose text-ink-2">
-        Files written here survive deploys and restarts. Everything else in the container is
-        replaced on the next deploy.
-      </p>
-      <ul className="mt-2">
-        {data.mounts.map((mount) => (
-          <Row
-            key={mount.id}
-            actions={
-              <ConfirmButton
-                label="Remove"
-                confirmLabel="Remove; files stay on disk"
-                onConfirm={() => removeMount.mutate(mount.id)}
-              />
-            }
-          >
-            <span className="block font-mono text-[12.5px]">{mount.container_path}</span>
-            <span className="block font-mono text-[12px] break-all text-ink-3">
-              on the host at {mount.host_path}
-            </span>
-          </Row>
-        ))}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          addMount.mutate(undefined, {
-            onSuccess: () => {
-              setHostPath('');
-              setPath('');
-            },
-          });
-        }}
+    <SettingsSection id="storage" title="Storage">
+      <Panel
+        title="Persistent directories"
+        description="Files written here survive deploys and restarts. Everything else in the container is replaced on the next deploy."
+        commands={[
+          `deku storage mount ${app} ${hostPath.trim() || '<host-path>'} ${path.trim() || '<container-path>'}`,
+        ]}
       >
-        <Field label="Directory on the server" className="flex-1 basis-[200px]">
-          <Input
-            mono
-            value={hostPath}
-            onChange={(e) => setHostPath(e.target.value)}
-            placeholder={`/var/lib/deku/storage/${app}/uploads`}
-          />
-        </Field>
-        <Field label="Path in the container" className="flex-1 basis-[180px]">
-          <Input
-            mono
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="/app/uploads"
-          />
-        </Field>
-        <Button
-          type="submit"
-          className="mt-6"
-          disabled={!hostPath.trim() || !path.trim() || addMount.isPending}
+        <PanelList empty="No persistent directories.">
+          {data.mounts.map((mount) => (
+            <PanelItem
+              key={mount.id}
+              actions={
+                <ConfirmButton
+                  label="Remove"
+                  confirmLabel="Remove; files stay on disk"
+                  onConfirm={() => removeMount.mutate(mount.id)}
+                />
+              }
+            >
+              <span className="block font-mono text-[12.5px] break-all">
+                {mount.container_path}
+              </span>
+              <span className="block font-mono text-[12px] break-all text-ink-3">
+                on the host at {mount.host_path}
+              </span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Add directory"
+          submit="Add directory"
+          ready={Boolean(hostPath.trim() && path.trim())}
+          pending={addMount.isPending}
+          onSubmit={(done) =>
+            addMount.mutate(undefined, {
+              onSuccess: () => {
+                setHostPath('');
+                setPath('');
+                done();
+              },
+            })
+          }
         >
-          Add directory
-        </Button>
-      </form>
-      <Cli
-        className="mt-3"
-        command={`deku storage mount ${app} ${hostPath.trim() || '<host-path>'} ${path.trim() || '<container-path>'}`}
-      />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Directory on the server">
+              <Input
+                mono
+                value={hostPath}
+                onChange={(e) => setHostPath(e.target.value)}
+                placeholder={`/var/lib/deku/storage/${app}/uploads`}
+              />
+            </Field>
+            <Field label="Path in the container">
+              <Input
+                mono
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="/app/uploads"
+              />
+            </Field>
+          </div>
+        </AddForm>
+      </Panel>
 
-      <h3 className="mt-8 text-[13px] font-semibold">Object store credentials</h3>
-      <p className="mt-1 max-w-prose text-ink-2">
-        Give the app S3 credentials for a folder in the host's object store. They appear in Config
-        as S3_* variables.
-      </p>
-      {data.object_store ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <span className="font-mono text-[12.5px]">
-            s3://{data.object_store.bucket}/{data.object_store.prefix}
-          </span>
-          <ConfirmButton
-            label="Unlink"
-            confirmLabel="Unlink; credentials are removed"
-            onConfirm={() => unlink.mutate(undefined)}
-          />
-        </div>
-      ) : store.data ? (
-        <form
-          className="mt-3 flex flex-wrap items-start gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            link.mutate(undefined);
-          }}
-        >
-          <Field label="Folder" hint={`In the ${store.data.bucket} bucket.`}>
-            <Input
-              mono
-              className="w-56"
-              value={prefix}
-              onChange={(e) => setPrefix(e.target.value)}
-            />
-          </Field>
-          <Button type="submit" className="mt-6" disabled={link.isPending}>
-            Link object store
-          </Button>
-        </form>
-      ) : (
-        <p className="mt-3 text-[13px] text-ink-3">Connect an object store in Settings first.</p>
-      )}
-      <Cli
-        className="mt-3"
-        command={`deku objectstore link ${app} --prefix ${prefix.trim() || `apps/${app}/`}`}
-      />
-    </Section>
+      <Panel
+        title="Object store credentials"
+        description="Give the app S3 credentials for a folder in the host's object store. They appear in Config as S3_* variables."
+        commands={[
+          data.object_store
+            ? `deku objectstore unlink ${app}`
+            : `deku objectstore link ${app} --prefix ${prefix.trim() || `apps/${app}/`}`,
+        ]}
+      >
+        {data.object_store ? (
+          <ul>
+            <PanelItem
+              actions={
+                <ConfirmButton
+                  label="Unlink"
+                  confirmLabel="Unlink; credentials are removed"
+                  onConfirm={() => unlink.mutate(undefined)}
+                />
+              }
+            >
+              <span className="font-mono text-[12.5px] break-all">
+                s3://{data.object_store.bucket}/{data.object_store.prefix}
+              </span>
+            </PanelItem>
+          </ul>
+        ) : store.data ? (
+          <AddForm
+            label="Link object store"
+            submit="Link object store"
+            ready={Boolean(prefix.trim())}
+            pending={link.isPending}
+            onSubmit={(done) => link.mutate(undefined, { onSuccess: done })}
+          >
+            <Field label="Folder" hint={`In the ${store.data.bucket} bucket.`}>
+              <Input mono value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+            </Field>
+          </AddForm>
+        ) : (
+          <p className="px-4 py-3.5 text-[13px] text-ink-2">
+            This host has no object store.{' '}
+            <Link
+              to="/settings"
+              hash="object-store"
+              className="text-ink underline underline-offset-[3px]"
+            >
+              Connect one in Settings
+            </Link>{' '}
+            first.
+          </p>
+        )}
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -941,130 +1022,130 @@ function Networks({ app, data }: Props) {
   const selected = choice || available[0]?.name || '';
 
   return (
-    <Section id="networks" title="Networks">
-      <p className="max-w-prose text-ink-2">
-        Every app is on the private deku network with its services. Attach another network to reach
-        containers Deku does not manage.
-      </p>
-      <ul className="mt-3">
-        <Row>
-          <span className="font-mono text-[12.5px]">deku</span>
-          <span className="ml-2 text-[12px] text-ink-3">Always attached</span>
-        </Row>
-        {data.networks.map((name) => (
-          <Row
-            key={name}
-            actions={
-              <ConfirmButton
-                label="Detach"
-                confirmLabel="Detach network"
-                onConfirm={() => detach.mutate(name)}
-              />
-            }
+    <SettingsSection
+      id="networks"
+      title="Networks"
+      description="Every app is on the private deku network with its services. Attach another network to reach containers Deku does not manage."
+    >
+      <Panel commands={[`deku network attach ${app} ${selected || '<network>'}`]}>
+        <ul className="divide-y divide-line">
+          <PanelItem
+            actions={<span className="pr-2 text-[12.5px] text-ink-3">Always attached</span>}
           >
-            <span className="font-mono text-[12.5px]">{name}</span>
-          </Row>
-        ))}
-      </ul>
-      {available.length > 0 ? (
-        <form
-          className="mt-3 flex flex-wrap items-start gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (selected) attach.mutate(selected);
-          }}
-        >
-          <Field label="Network">
-            <Select value={selected} onChange={(e) => setChoice(e.target.value)}>
-              {available.map((network) => (
-                <option key={network.name}>{network.name}</option>
-              ))}
-            </Select>
-          </Field>
-          <Button type="submit" className="mt-6" disabled={attach.isPending}>
-            Attach
-          </Button>
-        </form>
-      ) : (
-        <p className="mt-3 text-[13px] text-ink-3">
-          Create a network on the Host page to attach it here.
-        </p>
-      )}
-      <Cli className="mt-3" command={`deku network attach ${app} ${selected || '<network>'}`} />
-    </Section>
+            <span className="font-mono text-[12.5px]">deku</span>
+          </PanelItem>
+          {data.networks.map((name) => (
+            <PanelItem
+              key={name}
+              actions={
+                <ConfirmButton
+                  label="Detach"
+                  confirmLabel="Detach network"
+                  onConfirm={() => detach.mutate(name)}
+                />
+              }
+            >
+              <span className="font-mono text-[12.5px]">{name}</span>
+            </PanelItem>
+          ))}
+        </ul>
+        {available.length > 0 ? (
+          <AddForm
+            label="Attach network"
+            submit="Attach network"
+            ready={Boolean(selected)}
+            pending={attach.isPending}
+            onSubmit={(done) => attach.mutate(selected, { onSuccess: done })}
+          >
+            <Field label="Network">
+              <Select value={selected} onChange={(e) => setChoice(e.target.value)}>
+                {available.map((network) => (
+                  <option key={network.name}>{network.name}</option>
+                ))}
+              </Select>
+            </Field>
+          </AddForm>
+        ) : (
+          <p className="px-4 py-3 text-[12.5px] text-ink-2">
+            Create a network on the{' '}
+            <Link to="/host" className="text-ink underline underline-offset-[3px]">
+              Host page
+            </Link>{' '}
+            to attach it here.
+          </p>
+        )}
+      </Panel>
+    </SettingsSection>
   );
 }
 
-function ScheduledJobs({ app, data }: Props) {
-  const [schedule, setSchedule] = useState('');
-  const [command, setCommand] = useState('');
-  const add = useAction(() => client.addCron(app, schedule, command), 'Job scheduled');
-  const remove = useAction((id: string) => client.removeCron(app, id), 'Job removed');
+function DeployTokens({ app, data }: Props) {
+  const now = useNow();
+  const [name, setName] = useState('');
+  const [secret, setSecret] = useState<string | null>(null);
+  const create = useAction((label: string) => client.createToken(app, label), 'Token created');
+  const revoke = useAction((id: string) => client.revokeToken(app, id), 'Token revoked');
+
   return (
-    <Section id="cron" title="Scheduled jobs" meta={data.cron.length}>
-      <p className="max-w-prose text-ink-2">
-        Commands that run on a schedule in a fresh container from the app's image.
-      </p>
-      <ul className="mt-3">
-        {data.cron.map((job) => (
-          <Row
-            key={job.id}
-            actions={
-              <ConfirmButton
-                label="Remove"
-                confirmLabel="Remove job"
-                onConfirm={() => remove.mutate(job.id)}
-              />
-            }
-          >
-            <span className="font-mono text-[12.5px]">
-              <span className="text-ink-3">{job.schedule}</span> {job.command}
-            </span>
-          </Row>
-        ))}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add.mutate(undefined, {
-            onSuccess: () => {
-              setSchedule('');
-              setCommand('');
-            },
-          });
-        }}
-      >
-        <Field label="Schedule" hint="Cron syntax: minute hour day month weekday.">
-          <Input
-            mono
-            className="w-40"
-            value={schedule}
-            onChange={(e) => setSchedule(e.target.value)}
-            placeholder="0 3 * * *"
-          />
-        </Field>
-        <Field label="Command" className="flex-1 basis-[200px]">
-          <Input
-            mono
-            value={command}
-            onChange={(e) => setCommand(e.target.value)}
-            placeholder="bun run jobs/cleanup.ts"
-          />
-        </Field>
-        <Button
-          type="submit"
-          className="mt-6"
-          disabled={!schedule.trim() || !command.trim() || add.isPending}
+    <SettingsSection
+      id="tokens"
+      title="Deploy tokens"
+      description="Let CI deploy this app, and only this app, without the dashboard token."
+    >
+      <Panel commands={[`deku deploy token create ${app} --name ${name.trim() || 'ci'}`]}>
+        {secret ? (
+          <SecretOnce key={secret} secret={secret}>
+            Copy the token now. It is not shown again.
+          </SecretOnce>
+        ) : null}
+        <PanelList empty="No deploy tokens.">
+          {data.tokens.map((token) => (
+            <PanelItem
+              key={token.id}
+              actions={
+                <ConfirmButton
+                  label="Revoke"
+                  confirmLabel="Revoke; CI using it fails"
+                  onConfirm={() => revoke.mutate(token.id)}
+                />
+              }
+            >
+              <span className="block text-[13px] font-medium">{token.name}</span>
+              <span className="block text-[12.5px] text-ink-2">
+                <span className="font-mono">{token.prefix}…</span> · created{' '}
+                {relative(token.created_at, now)} ·{' '}
+                {token.last_used_at
+                  ? `last used ${relative(token.last_used_at, now)}`
+                  : 'never used'}
+              </span>
+            </PanelItem>
+          ))}
+        </PanelList>
+        <AddForm
+          label="Create token"
+          submit="Create token"
+          ready={Boolean(name.trim())}
+          pending={create.isPending}
+          onSubmit={(done) =>
+            create.mutate(name, {
+              onSuccess: (result) => {
+                setSecret(result.secret);
+                setName('');
+                done();
+              },
+            })
+          }
         >
-          Add job
-        </Button>
-      </form>
-      <Cli
-        className="mt-3"
-        command={`deku cron add ${app} '${schedule.trim() || '0 3 * * *'}' '${command.trim() || '<command>'}'`}
-      />
-    </Section>
+          <Field label="Name" hint="Where it will be used, such as github-actions.">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="github-actions"
+            />
+          </Field>
+        </AddForm>
+      </Panel>
+    </SettingsSection>
   );
 }
 
@@ -1072,7 +1153,7 @@ function DangerZone({ app }: { app: string }) {
   const navigate = useNavigate();
   const destroy = useAction(() => client.destroyApp(app), `Destroyed ${app}`);
   return (
-    <Section id="danger" title="Danger zone">
+    <SettingsSection id="danger" title="Danger zone">
       <DestroyForm
         name={app}
         action="Destroy app"
@@ -1084,6 +1165,6 @@ function DangerZone({ app }: { app: string }) {
         deletes its config, domains, logs and deploy history. It cannot be undone. Linked services
         and their data are kept, and so are the images Docker built.
       </DestroyForm>
-    </Section>
+    </SettingsSection>
   );
 }

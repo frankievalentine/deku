@@ -37,7 +37,7 @@ export interface Deployment {
   /** Which step failed, when the deploy failed. */
   failed_step?: DeployStep;
   /** Where the deploy came from, when known. */
-  trigger?: 'cli' | 'git' | 'token' | 'dashboard';
+  trigger?: 'cli' | 'git' | 'token' | 'dashboard' | 'api';
   /** When each step started and finished, as far as the deploy got. */
   steps: Partial<Record<DeployStep, StepTiming>>;
 }
@@ -192,6 +192,27 @@ export interface HostStatus {
   latest_version: string | null;
   update_available: boolean;
   counts: { apps: number; deployed: number; containers: number; services: number };
+}
+
+/** Deku updating itself: whether it can, and how the last update went. */
+export interface UpdateStatus {
+  supported: boolean;
+  reason: string | null;
+  state: 'idle' | 'running' | 'updated' | 'failed' | 'restored' | 'broken';
+  from: string | null;
+  target: string | null;
+  started_at: string | null;
+  log: string[];
+}
+
+/** What one running container uses now. */
+export interface ContainerUsage {
+  container_id: string;
+  deployment_id: string;
+  process_type: string;
+  /** Percent of one core. */
+  cpu_percent: number;
+  memory_bytes: number;
 }
 
 export interface EventRecord {

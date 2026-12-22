@@ -7,6 +7,11 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
+/* Lines a button up with the control of the labeled field beside it: the label plus its gap. */
+@utility beside-field {
+  margin-top: calc(18px + 0.375rem);
+}
+
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* Components use these semantic names only. The light and dark values below supply them, so the
@@ -65,7 +70,8 @@
   --ok: oklch(0.58 0.14 150);
   --warn: oklch(0.68 0.15 75);
   --warn-ink: oklch(0.51 0.11 70);
-  --bad: oklch(0.53 0.2 28);
+  /* Far enough from the accent in hue that an error never reads as a primary action. */
+  --bad: oklch(0.53 0.2 15);
   --busy: oklch(0.52 0.13 245);
   --term: oklch(0.21 0.008 95);
   --term-ink: oklch(0.9 0.006 95);
@@ -89,7 +95,7 @@
   --ok: oklch(0.74 0.15 150);
   --warn: oklch(0.8 0.14 80);
   --warn-ink: oklch(0.8 0.14 80);
-  --bad: oklch(0.7 0.18 28);
+  --bad: oklch(0.7 0.18 15);
   --busy: oklch(0.74 0.12 240);
   --term: oklch(0.13 0.006 95);
   --term-ink: oklch(0.9 0.006 95);
@@ -159,6 +165,45 @@ body {
     background-position: right 9px center;
     background-size: 14px;
     cursor: pointer;
+  }
+
+  .switch {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--ink-3);
+    border-radius: 999px;
+    background: var(--sunk);
+    cursor: pointer;
+    transition: background-color 150ms ease-out;
+  }
+
+  /* A border rather than a background, so forced colors still draw the thumb. */
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-start: 3px;
+    border: 6px solid var(--ink-3);
+    border-radius: 999px;
+  }
+
+  .switch:checked {
+    border-color: var(--accent-fill);
+    background: var(--accent-fill);
+  }
+
+  .switch:checked::before {
+    inset-inline-start: 17px;
+    border-color: var(--on-accent);
+  }
+
+  .switch:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {

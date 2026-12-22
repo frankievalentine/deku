@@ -2,6 +2,7 @@
 // endpoint. Screens do not use these directly; src/api/client.ts adapts them to
 // the shapes the screens render.
 
+import type { ContainerUsage, UpdateStatus } from '../lib/types';
 import { apiFetch } from './http';
 
 export interface App {
@@ -27,6 +28,8 @@ export interface Deployment {
     | 'rolled_back';
   builder: 'dockerfile' | 'nixpacks' | 'railpack' | 'pack' | 'image' | 'archive' | 'compose';
   image_tag: string | null;
+  /** What started it. Absent for deployments made before Deku recorded this. */
+  trigger?: 'cli' | 'git' | 'token' | 'dashboard' | 'api';
   created_at: string;
   finished_at: string | null;
   /** The slug of the environment it was deployed to, when one is recorded. */
@@ -301,6 +304,21 @@ export function rotateDashboardToken(): Promise<{ token: string }> {
 
 export function fetchVersionStatus(): Promise<VersionStatus> {
   return apiFetch<VersionStatus>('/api/version');
+}
+
+export function fetchUpdateStatus(): Promise<UpdateStatus> {
+  return apiFetch<UpdateStatus>('/api/update');
+}
+
+export function startUpdate(version: string): Promise<{ version: string }> {
+  return apiFetch<{ version: string }>('/api/update', {
+    method: 'POST',
+    body: JSON.stringify({ version }),
+  });
+}
+
+export function fetchAppStats(appName: string): Promise<ContainerUsage[]> {
+  return apiFetch<ContainerUsage[]>(`/api/apps/${encodeURIComponent(appName)}/stats`);
 }
 
 export function fetchApps(): Promise<App[]> {

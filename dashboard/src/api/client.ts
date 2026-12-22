@@ -169,6 +169,7 @@ function toDeployment(
     builder: raw.builder,
     image_tag: raw.image_tag,
     created_at: raw.created_at,
+    trigger: raw.trigger,
     finished_at: IN_PROGRESS.has(raw.status) ? null : raw.finished_at,
     environment: environmentOf(raw),
     failed_step: raw.status === 'failed' ? derived?.failed : undefined,
@@ -1347,6 +1348,10 @@ export const client = {
   },
 
   // ── Session ──
+
+  updateStatus: api.fetchUpdateStatus,
+  startUpdate: api.startUpdate,
+  appStats: api.fetchAppStats,
 
   signIn: api.signIn,
   signOut: api.signOut,
