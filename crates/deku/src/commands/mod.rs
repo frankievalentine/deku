@@ -32,4 +32,5 @@ pub mod setup;
 pub mod ssh;
 pub mod storage;
 pub mod uninstall;
+pub mod update;
 pub mod version;

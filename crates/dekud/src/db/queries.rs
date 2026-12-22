@@ -461,6 +461,42 @@ pub async fn set_deployment_settings(
     Ok(())
 }
 
+pub async fn set_deployment_trigger(
+    pool: &SqlitePool,
+    deployment_id: &str,
+    triggered_by: &str,
+) -> Result<()> {
+    sqlx::query("UPDATE deployments SET triggered_by = ?1 WHERE id = ?2")
+        .bind(triggered_by)
+        .bind(deployment_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// What started each of an app's deployments, for those where it was recorded.
+pub async fn list_deployment_triggers(
+    pool: &SqlitePool,
+    app_id: &str,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, triggered_by FROM deployments \
+         WHERE app_id = ?1 AND triggered_by IS NOT NULL",
+    )
+    .bind(app_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn count_deploys_in_progress(pool: &SqlitePool) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM deployments \
+         WHERE status IN ('pending', 'building', 'built', 'deploying', 'health_checking')",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 /// The `[deploy]` settings recorded for an app's image, for starting that image again.
 pub async fn get_image_deploy_settings(
     pool: &SqlitePool,

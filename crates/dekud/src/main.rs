@@ -25,6 +25,7 @@ mod proxy;
 mod secrets;
 mod services;
 mod ssh;
+mod update;
 mod version;
 
 #[tokio::main]

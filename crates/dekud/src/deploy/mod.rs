@@ -42,6 +42,31 @@ pub struct DeployRequest {
     pub build_host: Option<String>,
     /// Target environment id. `None` deploys to production.
     pub environment_id: Option<String>,
+    pub trigger: DeployTrigger,
+}
+
+/// What started a deploy, recorded so its history says where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeployTrigger {
+    Cli,
+    Git,
+    /// An app's deploy token, as CI and webhooks use.
+    Token,
+    Dashboard,
+    /// The HTTP API with the dashboard token.
+    Api,
+}
+
+impl DeployTrigger {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Git => "git",
+            Self::Token => "token",
+            Self::Dashboard => "dashboard",
+            Self::Api => "api",
+        }
+    }
 }
 
 /// Decide whether this deploy should build on the configured build host.
@@ -385,6 +410,7 @@ pub async fn run_deploy(
     let mut deployment =
         queries::create_deployment(pool, app_id, &environment.id, builder_type).await?;
     let deploy_id = deployment.id.clone();
+    queries::set_deployment_trigger(pool, &deploy_id, req.trigger.as_str()).await?;
 
     // Build output travels the event bus; mirror this deployment's share of it
     // into the log store so build logs are searchable and survive the rollout.
@@ -787,7 +813,18 @@ async fn do_deploy(
         .map(|m| (m.host_path.clone(), m.container_path.clone()))
         .collect();
 
-    let scales = queries::get_process_scales(pool, app_id).await?;
+    // deku.toml's counts win over the saved ones for the processes it names. They are saved once the
+    // release is live, so a failed deploy changes nothing and a redeploy keeps them.
+    let mut scales = queries::get_process_scales(pool, app_id).await?;
+    let configured_scales: Vec<(String, i64)> = deku_toml
+        .as_ref()
+        .and_then(|cfg| cfg.processes.as_ref())
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| run_entries.iter().any(|entry| entry.process_type == **name))
+        .map(|(name, count)| (name.clone(), i64::from(*count)))
+        .collect();
+    scales.extend(configured_scales.iter().cloned());
 
     let mut new_container_ids = Vec::new();
     // Every web replica, as (replica index, host port). Readiness must cover all
@@ -1095,6 +1132,12 @@ async fn do_deploy(
 
     queries::update_deployment(pool, deploy_id, DeployStatus::Live, Some(&built.tag)).await?;
     deployment.status = DeployStatus::Live;
+    // The counts belong to the app, so only production's file sets them.
+    if environment.is_production {
+        for (process_type, count) in &configured_scales {
+            queries::set_process_scale(pool, app_id, process_type, *count).await?;
+        }
+    }
 
     match database::verify_linked_services_post_deploy(pool, docker, cfg, app_id).await {
         Ok(lines) => {
@@ -1478,6 +1521,7 @@ pub async fn rollback(
     app_name: &str,
     environment_id: Option<&str>,
     to_deployment_id: Option<&str>,
+    trigger: DeployTrigger,
 ) -> anyhow::Result<()> {
     // A rollback happens inside one environment: the one named, or production.
     // Scoping the lookups keeps a preview deployment out of a production
@@ -1540,6 +1584,7 @@ pub async fn rollback(
         force_builder: Some("image".to_string()),
         build_host: Some("local".to_string()),
         environment_id: Some(environment.id.clone()),
+        trigger,
     };
 
     run_deploy(pool, docker, events, logs, cfg, req).await?;
@@ -1844,6 +1889,7 @@ mod tests {
                     force_builder: None,
                     build_host: None,
                     environment_id: None,
+                    trigger: DeployTrigger::Cli,
                 },
             )
             .await
@@ -1956,6 +2002,7 @@ mod tests {
             &app.name,
             None,
             Some(&first_id),
+            DeployTrigger::Cli,
         )
         .await
         .expect("rollback should succeed");

@@ -33,6 +33,8 @@ pub enum AuthenticatedBy {
     Bearer,
     /// A session cookie; holds the session id.
     Session(String),
+    /// An app's deploy token, which reaches only its deploy routes.
+    DeployToken,
 }
 
 /// A stored session.

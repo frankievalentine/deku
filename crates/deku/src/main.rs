@@ -31,6 +31,8 @@ struct Cli {
 enum Commands {
     /// Print the current Deku release version
     Version(commands::version::VersionArgs),
+    /// Update Deku to the latest release
+    Update(commands::update::UpdateArgs),
     /// Restart the local Deku systemd service
     Restart(commands::restart::RestartArgs),
     /// First-run setup wizard
@@ -124,6 +126,7 @@ async fn main() -> Result<()> {
                 | Commands::Restart(_)
                 | Commands::Setup(_)
                 | Commands::Uninstall(_) => unreachable!(),
+                Commands::Update(args) => commands::update::run(args, &client).await,
                 Commands::Dashboard(args) => commands::dashboard::run(args, &client).await,
                 Commands::Apps(args) => commands::apps::run(args, &client).await,
                 Commands::Auth(args) => commands::auth::run(args, &client).await,

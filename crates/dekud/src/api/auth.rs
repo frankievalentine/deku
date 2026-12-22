@@ -228,7 +228,12 @@ pub async fn require_auth(
     if let Some(token) = presented.as_deref() {
         if deploy_token::looks_like_deploy_token(token) {
             return match authorize_deploy_token(&state, token, &method, &path).await {
-                Ok(DeployTokenOutcome::Allow) => next.run(request).await,
+                Ok(DeployTokenOutcome::Allow) => {
+                    request
+                        .extensions_mut()
+                        .insert(super::session::AuthenticatedBy::DeployToken);
+                    next.run(request).await
+                }
                 Ok(DeployTokenOutcome::Deny) => {
                     warn!(%method, %path, "deploy token rejected");
                     unauthorized()

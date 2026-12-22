@@ -2,12 +2,13 @@ use std::collections::HashMap;
 
 use bollard::container::LogOutput;
 use bollard::models::{
-    HostConfig, Mount, MountType, PortBinding, PortMap, RestartPolicy, RestartPolicyNameEnum,
+    ContainerCpuStats, ContainerStatsResponse, HostConfig, Mount, MountType, PortBinding, PortMap,
+    RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CreateContainerOptionsBuilder, CreateImageOptionsBuilder, InspectImageOptions,
-    LogsOptionsBuilder, RemoveContainerOptionsBuilder, StopContainerOptionsBuilder,
-    TagImageOptionsBuilder,
+    LogsOptionsBuilder, RemoveContainerOptionsBuilder, StatsOptionsBuilder,
+    StopContainerOptionsBuilder, TagImageOptionsBuilder,
 };
 use bollard::Docker;
 use bytes::Bytes;
@@ -231,6 +232,61 @@ pub async fn image_exists(docker: &Docker, reference: &str) -> bool {
         .inspect_image(reference, None::<InspectImageOptions>)
         .await
         .is_ok()
+}
+
+/// What a container uses at the moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Usage {
+    /// Percent of one core, so two busy cores read 200.
+    pub cpu_percent: f64,
+    pub memory_bytes: u64,
+}
+
+/// Read a container's CPU and memory. `None` when it is not running or Docker does not answer.
+pub async fn usage(docker: &Docker, id: &str) -> Option<Usage> {
+    // Not one-shot: Docker then takes two samples, and CPU is the difference between them.
+    let options = StatsOptionsBuilder::default().stream(false).build();
+    let mut stream = std::pin::pin!(docker.stats(id, Some(options)));
+    let stats = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
+        .await
+        .ok()??
+        .ok()?;
+    usage_from_stats(&stats)
+}
+
+fn usage_from_stats(stats: &ContainerStatsResponse) -> Option<Usage> {
+    let memory = stats.memory_stats.as_ref()?;
+    // The page cache counts toward usage but is given back under pressure, so it is left out as
+    // `docker stats` does.
+    let cache = memory
+        .stats
+        .as_ref()
+        .and_then(|detail| {
+            detail
+                .get("inactive_file")
+                .or_else(|| detail.get("total_inactive_file"))
+        })
+        .copied()
+        .unwrap_or(0);
+    let memory_bytes = memory.usage?.saturating_sub(cache);
+
+    let total = |cpu: &Option<ContainerCpuStats>| {
+        let cpu = cpu.as_ref()?;
+        Some((cpu.cpu_usage.as_ref()?.total_usage?, cpu.system_cpu_usage?))
+    };
+    let cpu_percent = match (total(&stats.cpu_stats), total(&stats.precpu_stats)) {
+        (Some((used, system)), Some((used_before, system_before))) if system > system_before => {
+            let cores = stats.cpu_stats.as_ref()?.online_cpus.unwrap_or(1).max(1);
+            used.saturating_sub(used_before) as f64 / (system - system_before) as f64
+                * f64::from(cores)
+                * 100.0
+        }
+        _ => 0.0,
+    };
+    Some(Usage {
+        cpu_percent,
+        memory_bytes,
+    })
 }
 
 /// Collect up to `tail` log lines from a container.
