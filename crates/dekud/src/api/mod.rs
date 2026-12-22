@@ -1929,6 +1929,29 @@ async fn delete_app(
         Err(e) => return internal_error(e).into_response(),
     };
 
+    // A deploy in progress would start containers for an app that is gone.
+    let deploy_lock = state.deploy_locks.for_app(&app.id);
+    let _guard = deploy_lock.lock().await;
+
+    // The container records go with the app, so its containers have to be
+    // removed first: afterwards nothing would know they belong to it. Stopping
+    // them also closes their log collectors.
+    let containers = match queries::list_containers_for_app(&state.pool, &app.id).await {
+        Ok(containers) => containers,
+        Err(e) => return internal_error(e).into_response(),
+    };
+    futures::future::join_all(containers.iter().map(|record| async {
+        let _ = crate::container::stop_container(&state.docker, &record.id, 10).await;
+        if let Err(error) = crate::container::remove_container(&state.docker, &record.id).await {
+            tracing::warn!(container = %record.id, error = %error, "failed to remove a container of a destroyed app");
+        }
+    }))
+    .await;
+    // Lines still queued for the app would otherwise be written after it is gone.
+    if let Err(error) = state.logs.flush().await {
+        tracing::warn!(error = %error, "could not flush log lines before destroying {name}");
+    }
+
     match queries::delete_app(&state.pool, &name).await {
         Ok(()) => {
             if let Err(e) = crate::proxy::remove_app_config(&state.config.angie_conf_dir, &name) {
@@ -3969,6 +3992,10 @@ async fn list_deployments(
         .iter()
         .map(|deployment| {
             let mut value = serde_json::to_value(deployment).unwrap_or_default();
+            // Each environment has its own live release, so a reader has to know which is which.
+            if let Some(slug) = slugs.get(&deployment.id) {
+                value["environment"] = serde_json::Value::String(slug.clone());
+            }
             let url = slugs
                 .get(&deployment.id)
                 .filter(|_| reachable.contains(&deployment.id))
@@ -4416,7 +4443,18 @@ async fn get_app_checks(
         Err(e) => return internal_error(e).into_response(),
     };
 
-    let latest_deployment = match queries::get_latest_deployment(&state.pool, &app.id).await {
+    let check_environment = match queries::ensure_production_environment(&state.pool, &app.id).await
+    {
+        Ok(environment) => environment,
+        Err(e) => return internal_error(e).into_response(),
+    };
+    let latest_deployment = match queries::get_latest_deployment_in_environment(
+        &state.pool,
+        &app.id,
+        &check_environment.id,
+    )
+    .await
+    {
         Ok(deployment) => deployment.map(|deployment| AppChecksDeploymentSummary {
             id: deployment.id,
             status: deployment.status,
@@ -4444,19 +4482,33 @@ async fn get_app_checks(
 
     // Probe every running web replica. Checking only one would report a healthy
     // app while another replica is serving errors.
-    let check_environment = match queries::ensure_production_environment(&state.pool, &app.id).await
-    {
-        Ok(environment) => environment,
-        Err(e) => return internal_error(e).into_response(),
-    };
     let upstream_ports =
         match queries::list_web_upstream_ports(&state.pool, &app.id, &check_environment.id).await {
             Ok(ports) => ports,
             Err(e) => return internal_error(e).into_response(),
         };
 
-    let path = normalize_check_path(params.path.as_deref().unwrap_or("/"));
-    let timeout_secs = params.timeout_secs.unwrap_or(5);
+    // Unless told otherwise, ask what the deploy asked: the release's own health check.
+    let settings = match latest_deployment
+        .as_ref()
+        .and_then(|deployment| deployment.image_tag.as_deref())
+    {
+        Some(image_tag) => {
+            match queries::get_image_deploy_settings(&state.pool, &app.id, image_tag).await {
+                Ok(settings) => settings.unwrap_or_default(),
+                Err(e) => return internal_error(e).into_response(),
+            }
+        }
+        None => Default::default(),
+    };
+    let path = normalize_check_path(
+        params
+            .path
+            .as_deref()
+            .or(settings.healthcheck.as_deref())
+            .unwrap_or("/"),
+    );
+    let timeout_secs = params.timeout_secs.or(settings.timeout).unwrap_or(5);
     let mut probes = Vec::with_capacity(upstream_ports.len());
     for port in &upstream_ports {
         probes.push(run_live_http_probe(*port, &path, timeout_secs).await);

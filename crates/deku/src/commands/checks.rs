@@ -15,10 +15,16 @@ enum ChecksCommands {
     /// Run live runtime and routing checks for an app
     Run {
         app: String,
-        #[arg(long, help = "HTTP path to probe on the live app")]
+        #[arg(
+            long,
+            help = "HTTP path to probe; defaults to the app's own health check, or /"
+        )]
         path: Option<String>,
-        #[arg(long, help = "Per-request timeout in seconds", default_value_t = 5)]
-        timeout: u64,
+        #[arg(
+            long,
+            help = "Per-request timeout in seconds; defaults to the app's own, or 5"
+        )]
+        timeout: Option<u64>,
     },
     /// Show consolidated routing and TLS status
     Routing { app: Option<String> },
@@ -27,11 +33,17 @@ enum ChecksCommands {
 pub async fn run(args: ChecksArgs, client: &DekuClient) -> Result<()> {
     match args.command {
         ChecksCommands::Run { app, path, timeout } => {
-            let mut endpoint = format!("/api/apps/{app}/checks?timeout_secs={timeout}");
-            if let Some(path) = path.as_deref() {
-                endpoint.push_str("&path=");
-                endpoint.push_str(&utf8_percent_encode(path, NON_ALPHANUMERIC).to_string());
+            let mut query = Vec::new();
+            if let Some(timeout) = timeout {
+                query.push(format!("timeout_secs={timeout}"));
             }
+            if let Some(path) = path.as_deref() {
+                query.push(format!(
+                    "path={}",
+                    utf8_percent_encode(path, NON_ALPHANUMERIC)
+                ));
+            }
+            let endpoint = format!("/api/apps/{app}/checks?{}", query.join("&"));
 
             let data = client.get(&endpoint).await?;
 

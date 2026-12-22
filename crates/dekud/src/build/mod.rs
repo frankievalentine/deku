@@ -2,10 +2,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use async_trait::async_trait;
-use bollard::container::LogOutput;
 use bollard::query_parameters::{
-    BuildImageOptionsBuilder, CreateContainerOptionsBuilder, LogsOptionsBuilder,
-    RemoveContainerOptionsBuilder, WaitContainerOptionsBuilder,
+    BuildImageOptionsBuilder, CreateContainerOptionsBuilder, DownloadFromContainerOptionsBuilder,
+    RemoveContainerOptionsBuilder,
 };
 use bollard::Docker;
 use deku_core::error::{DekuError, Result};
@@ -243,53 +242,97 @@ pub(crate) async fn get_exposed_ports(docker: &Docker, image_tag: &str) -> Vec<u
         .unwrap_or_default()
 }
 
-/// Spin up an ephemeral container to read the Procfile from the image.
-pub(crate) async fn extract_procfile(docker: &Docker, image_tag: &str) -> Vec<ProcfileEntry> {
+/// Read the Procfile an image carries, at `/app/Procfile` or `/Procfile`.
+///
+/// The file is copied out of a container that is created and never started. Running the image
+/// instead would depend on it having a shell, and one with its own entrypoint could run forever.
+/// An image without a Procfile gives an empty list; failing to look is an error, because guessing
+/// "none" would deploy the app without its workers.
+pub(crate) async fn extract_procfile(
+    docker: &Docker,
+    image_tag: &str,
+) -> Result<Vec<ProcfileEntry>> {
     let name = format!(
         "deku-procfile-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     );
-
     let config = bollard::models::ContainerCreateBody {
         image: Some(image_tag.to_string()),
-        cmd: Some(vec![
-            "sh".to_string(),
-            "-c".to_string(),
-            "cat /app/Procfile 2>/dev/null || cat /Procfile 2>/dev/null || true".to_string(),
-        ]),
+        // Never run. Docker refuses to create a container from an image that names no command.
+        cmd: Some(vec!["true".to_string()]),
         ..Default::default()
     };
-
     let opts = CreateContainerOptionsBuilder::default().name(&name).build();
-    let Ok(create_resp) = docker.create_container(Some(opts), config).await else {
-        return vec![];
-    };
+    let id = docker
+        .create_container(Some(opts), config)
+        .await
+        .map_err(|e| {
+            DekuError::BuildFailed(format!("could not read the Procfile of {image_tag}: {e}"))
+        })?
+        .id;
 
-    let id = &create_resp.id;
-
-    let _ = docker
-        .start_container(id, None::<bollard::query_parameters::StartContainerOptions>)
-        .await;
-
-    let wait_opts = WaitContainerOptionsBuilder::default().build();
-    let mut wait_stream = docker.wait_container(id, Some(wait_opts));
-    let _ = wait_stream.next().await;
-
-    let log_opts = LogsOptionsBuilder::default().stdout(true).build();
-    let mut content = String::new();
-    let mut log_stream = docker.logs(id, Some(log_opts));
-    while let Some(Ok(LogOutput::StdOut { message })) = log_stream.next().await {
-        content.push_str(&String::from_utf8_lossy(&message));
+    let mut content = Ok(None);
+    for path in ["/app/Procfile", "/Procfile"] {
+        content = read_container_file(docker, &id, path).await;
+        if !matches!(content, Ok(None)) {
+            break;
+        }
     }
 
     let rm_opts = RemoveContainerOptionsBuilder::default().force(true).build();
-    let _ = docker.remove_container(id, Some(rm_opts)).await;
+    let _ = docker.remove_container(&id, Some(rm_opts)).await;
 
-    if content.is_empty() {
-        vec![]
-    } else {
-        parse_procfile(&content)
+    Ok(content?
+        .map(|text| parse_procfile(&text))
+        .unwrap_or_default())
+}
+
+/// The text of one file in a container, following symlinks. `None` when it is not there.
+async fn read_container_file(docker: &Docker, id: &str, path: &str) -> Result<Option<String>> {
+    let failed =
+        |e: String| DekuError::BuildFailed(format!("could not read {path} from the image: {e}"));
+    let mut target = std::path::PathBuf::from(path);
+
+    for _ in 0..5 {
+        let opts = DownloadFromContainerOptionsBuilder::default()
+            .path(&target.to_string_lossy())
+            .build();
+        let mut stream = std::pin::pin!(docker.download_from_container(id, Some(opts)));
+        let mut archive = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(bytes) => archive.extend_from_slice(&bytes),
+                Err(bollard::errors::Error::DockerResponseServerError {
+                    status_code: 404, ..
+                }) => return Ok(None),
+                Err(e) => return Err(failed(e.to_string())),
+            }
+        }
+
+        let mut tar = tar::Archive::new(archive.as_slice());
+        let Some(entry) = tar.entries().map_err(|e| failed(e.to_string()))?.next() else {
+            return Ok(None);
+        };
+        let mut entry = entry.map_err(|e| failed(e.to_string()))?;
+        if entry.header().entry_type().is_symlink() {
+            let link = entry
+                .link_name()
+                .map_err(|e| failed(e.to_string()))?
+                .ok_or_else(|| failed("the link has no target".to_string()))?;
+            target = target
+                .parent()
+                .unwrap_or(Path::new("/"))
+                .join(link.as_ref());
+            continue;
+        }
+        if !entry.header().entry_type().is_file() {
+            return Ok(None);
+        }
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut entry, &mut text).map_err(|e| failed(e.to_string()))?;
+        return Ok(Some(text));
     }
+    Err(failed("too many links".to_string()))
 }
 
 // ── Dockerfile builder ────────────────────────────────────────────────────────
@@ -369,7 +412,7 @@ impl Builder for DockerfileBuilder {
         }
 
         let exposed_ports = get_exposed_ports(docker, image_tag).await;
-        let procfile = extract_procfile(docker, image_tag).await;
+        let procfile = extract_procfile(docker, image_tag).await?;
 
         events.emit(
             Some(ctx.app.id.clone()),
@@ -618,7 +661,7 @@ impl Builder for PackBuilder {
         }
 
         let exposed_ports = get_exposed_ports(docker, image_tag).await;
-        let procfile = extract_procfile(docker, image_tag).await;
+        let procfile = extract_procfile(docker, image_tag).await?;
 
         events.emit(
             Some(ctx.app.id.clone()),
@@ -692,7 +735,7 @@ impl Builder for ImageBuilder {
         );
 
         let exposed_ports = get_exposed_ports(docker, image_tag).await;
-        let procfile = extract_procfile(docker, image_tag).await;
+        let procfile = extract_procfile(docker, image_tag).await?;
 
         Ok(BuiltImage {
             tag: image_tag.to_string(),
@@ -788,7 +831,7 @@ impl Builder for ComposeBuilder {
         }
 
         let exposed_ports = get_exposed_ports(docker, image_tag).await;
-        let procfile = extract_procfile(docker, image_tag).await;
+        let procfile = extract_procfile(docker, image_tag).await?;
 
         events.emit(
             Some(ctx.app.id.clone()),

@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
 use deku_core::error::{DekuError, Result};
 use deku_core::types::{
-    App, AppStatus, BuilderType, ConfigVar, ContainerRecord, DeployStatus, Deployment, Domain,
-    Event, NewApp, PortMapping, ResourceLimit, StorageMount,
+    App, AppStatus, BuilderType, ConfigVar, ContainerRecord, DekuDeployConfig, DeployStatus,
+    Deployment, Domain, Event, NewApp, PortMapping, ResourceLimit, StorageMount,
 };
 use sqlx::Row;
 use sqlx::SqlitePool;
@@ -198,6 +198,7 @@ pub async fn delete_app(pool: &SqlitePool, name: &str) -> Result<()> {
     // needs to clear dependent rows explicitly before removing the app record itself.
     for statement in [
         "DELETE FROM events WHERE app_id = ?",
+        "DELETE FROM log_lines WHERE app_id = ?",
         "DELETE FROM containers WHERE app_id = ?",
         "DELETE FROM deployments WHERE app_id = ?",
         "DELETE FROM domain_tls WHERE domain_id IN (SELECT id FROM domains WHERE app_id = ?)",
@@ -444,6 +445,38 @@ pub async fn list_deployments(pool: &SqlitePool, app_id: &str) -> Result<Vec<Dep
     .fetch_all(pool)
     .await?;
     Ok(deps)
+}
+
+/// Remember the `[deploy]` settings a deployment runs with.
+pub async fn set_deployment_settings(
+    pool: &SqlitePool,
+    deployment_id: &str,
+    settings: &DekuDeployConfig,
+) -> Result<()> {
+    sqlx::query("UPDATE deployments SET deploy_settings = ?1 WHERE id = ?2")
+        .bind(serde_json::to_string(settings)?)
+        .bind(deployment_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// The `[deploy]` settings recorded for an app's image, for starting that image again.
+pub async fn get_image_deploy_settings(
+    pool: &SqlitePool,
+    app_id: &str,
+    image_tag: &str,
+) -> Result<Option<DekuDeployConfig>> {
+    let stored: Option<String> = sqlx::query_scalar(
+        "SELECT deploy_settings FROM deployments \
+         WHERE app_id = ?1 AND image_tag = ?2 AND deploy_settings IS NOT NULL \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(app_id)
+    .bind(image_tag)
+    .fetch_optional(pool)
+    .await?;
+    Ok(stored.map(|json| serde_json::from_str(&json)).transpose()?)
 }
 
 /// The environment a deployment belongs to, when one is recorded.
@@ -3712,6 +3745,15 @@ mod domain_tls_tests {
             .await
             .expect("count");
         assert_eq!(count, 1);
+
+        // An app that has run has log lines, and those reference it too.
+        sqlx::query(
+            "INSERT INTO log_lines (id, app_id, source, stream, message, created_at) \
+             VALUES ('l1', 'a1', 'runtime', 'stdout', 'hello', CURRENT_TIMESTAMP)",
+        )
+        .execute(&pool)
+        .await
+        .expect("log line");
 
         delete_app(&pool, "shop").await.expect("delete app");
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM domain_tls")

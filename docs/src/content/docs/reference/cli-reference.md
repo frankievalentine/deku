@@ -299,6 +299,7 @@ See [Backups](/backups/).
 ### `deku checks`
 
 - `checks run <app> [--path /health] [--timeout 5]`
+  Uses the path and timeout from the `[deploy]` settings the release was built with, unless you pass your own.
 - `checks routing [app]`
 
 ### `deku git`
