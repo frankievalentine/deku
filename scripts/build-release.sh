@@ -103,6 +103,15 @@ package_binaries() {
 
     cp "${target_dir}/${target}/release/dekud" "${DIST_DIR}/dekud-linux-${arch}"
     cp "${target_dir}/${target}/release/deku" "${DIST_DIR}/deku-linux-${arch}"
+
+    # `deku update` compares versions, so a binary without the release's own would never be current.
+    local binary
+    for binary in "dekud-linux-${arch}" "deku-linux-${arch}"; do
+      grep -aqF "$(resolve_release_version)" "${DIST_DIR}/${binary}" || {
+        printf '%s was built without the release version\n' "$binary" >&2
+        exit 1
+      }
+    done
   done
 }
 
