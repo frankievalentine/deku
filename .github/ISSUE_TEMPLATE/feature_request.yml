@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something Deku should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem, and how you handle it today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Deku to do?
+      description: If another tool does this well, link to it.

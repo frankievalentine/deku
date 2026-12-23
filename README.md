@@ -181,6 +181,10 @@ cd docs && bun run build
 
 The dashboard build output lives in `dashboard/dist`. Packaged installs consume that output through the release `deku-dashboard.tar.gz` artifact rather than embedding a compiled dashboard snapshot into `dekud`.
 
+## Get help
+
+Ask a question, report a bug, or suggest a feature by [opening an issue](https://github.com/frankievalentine/deku/issues/new/choose).
+
 ## Security
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
