@@ -92,6 +92,12 @@ export interface CronEntry {
   id: string;
   schedule: string;
   command: string;
+  last_run_at: string | null;
+  last_finished_at: string | null;
+  last_status: 'running' | 'ok' | 'failed' | 'interrupted' | null;
+  last_exit_code: number | null;
+  /** Null when the schedule is not valid. */
+  next_run_at: string | null;
 }
 
 export interface SshKey {
@@ -489,7 +495,7 @@ export interface LogLine {
   app_id: string;
   deployment_id: string | null;
   environment_id: string | null;
-  source: 'build' | 'release' | 'runtime' | string;
+  source: 'build' | 'release' | 'runtime' | 'cron' | string;
   /** The process type that wrote a runtime line; absent for lines stored before it was recorded. */
   process?: string | null;
   stream: 'stdout' | 'stderr' | string;

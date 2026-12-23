@@ -91,7 +91,7 @@ pub struct ContainerSpec<'a> {
 
 /// The environment an app process starts with: the app's own variables, plus
 /// the setting that makes Docker's init signal the whole process group.
-fn process_env(app_env: &[String]) -> Vec<String> {
+pub fn process_env(app_env: &[String]) -> Vec<String> {
     let mut env = app_env.to_vec();
     env.push("TINI_KILL_PROCESS_GROUP=1".to_string());
     env

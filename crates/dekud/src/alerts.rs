@@ -37,6 +37,8 @@ pub const RULE_APP_NO_RUNNING_CONTAINERS: &str = "app_no_running_containers";
 pub const RULE_BACKUP_FAILED: &str = "backup_failed";
 /// A scheduled backup is past its due time.
 pub const RULE_BACKUP_OVERDUE: &str = "backup_schedule_overdue";
+/// The last run of a scheduled job did not succeed.
+pub const RULE_JOB_FAILED: &str = "scheduled_job_failed";
 /// The configured object store could not be reached.
 pub const RULE_OBJECT_STORE_UNREACHABLE: &str = "object_store_unreachable";
 /// Filesystem usage is above the configured threshold.
@@ -279,6 +281,23 @@ pub async fn evaluate(state: &SharedState) -> Result<Vec<AlertDraft>> {
                 ));
             }
         }
+    }
+
+    // Scheduled jobs.
+    for (id, app, command, status, exit_code) in queries::list_failed_cron_runs(&state.pool).await?
+    {
+        let ending = match exit_code {
+            Some(code) => format!("failed with exit code {code}"),
+            None if status == "interrupted" => "was interrupted".to_string(),
+            None => "could not run".to_string(),
+        };
+        drafts.push(AlertDraft::new(
+            RULE_JOB_FAILED,
+            SEVERITY_WARNING,
+            format!("job:{id}"),
+            &app,
+            format!("the scheduled job '{command}' of '{app}' {ending}"),
+        ));
     }
 
     // Object store reachability.

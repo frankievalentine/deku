@@ -57,10 +57,11 @@ means an alert cannot drift from what the daemon actually verifies.
 | `app_no_running_containers` | critical | An app has a deployment but no running web container |
 | `backup_failed` | warning | The most recent scheduled backup for a service failed |
 | `backup_schedule_overdue` | warning | A scheduled backup is past its due time |
+| `scheduled_job_failed` | warning | The last run of a scheduled job failed or was interrupted |
 | `object_store_unreachable` | critical | The configured object store failed a round trip |
 | `disk_usage_high` | warning / critical | The filesystem holding the data directory passed a threshold |
 
-Each alert is identified by its rule and scope (`app:<name>`, `service:<name>`, or `host`). While a
+Each alert is identified by its rule and scope (`app:<name>`, `service:<name>`, `job:<id>`, or `host`). While a
 condition persists the alert is refreshed, not duplicated, so `deku alerts` stays readable during a
 long outage. When the condition clears, the alert is resolved and kept as history.
 

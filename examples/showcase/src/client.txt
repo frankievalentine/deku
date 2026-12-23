@@ -1,0 +1,33 @@
+const LABEL = { working: 'Working', waiting: 'Waiting', off: 'Not set up', unknown: 'Unknown', failed: 'Failed' };
+const freshness = document.getElementById('freshness');
+const say = (text) => { if (freshness.textContent !== text) freshness.textContent = text; };
+let shown = document.querySelector('footer p').textContent;
+
+async function refresh() {
+  try {
+    const response = await fetch('/api/status', { signal: AbortSignal.timeout(4500) });
+    if (!response.ok) throw new Error(String(response.status));
+    const report = await response.json();
+    // A new version went live under the open page: load it.
+    if (!shown.startsWith('Version ' + report.version + ',')) return location.reload();
+    for (const check of report.checks) {
+      const row = document.querySelector('[data-id="' + check.id + '"]');
+      row.dataset.state = check.state;
+      row.querySelector('.state').textContent = LABEL[check.state];
+      row.querySelector('.result').textContent = check.result;
+    }
+    document.getElementById('summary').textContent = ['failed', 'working', 'waiting', 'unknown', 'off']
+      .map((state) => [report.checks.filter((check) => check.state === state).length, LABEL[state]])
+      .filter(([n]) => n > 0)
+      .map(([n, label]) => n + ' ' + label.toLowerCase())
+      .join(', ');
+    document.getElementById('host').textContent = report.host;
+    document.body.classList.remove('lost');
+    say('Checks every 5 seconds');
+  } catch {
+    document.body.classList.add('lost');
+    say('Lost contact with the app. These are the last results; trying again.');
+  }
+}
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

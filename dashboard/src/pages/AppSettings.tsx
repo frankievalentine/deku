@@ -27,9 +27,16 @@ import {
   type Tone,
 } from '../components/ui';
 import { useAction } from '../lib/actions';
-import { relative, useNow } from '../lib/format';
+import { absolute, relative, useNow } from '../lib/format';
 import { q } from '../lib/queries';
-import type { AppDetail, AuthConfig, Domain, ProcessRecord, Redirect } from '../lib/types';
+import type {
+  AppDetail,
+  AuthConfig,
+  CronEntry,
+  Domain,
+  ProcessRecord,
+  Redirect,
+} from '../lib/types';
 
 const GROUPS: SectionGroup[] = [
   {
@@ -729,6 +736,35 @@ function ProcessSettings({
   );
 }
 
+const JOB_RESULT: Record<NonNullable<CronEntry['last_status']>, [string, Tone]> = {
+  running: ['Running now', 'busy'],
+  ok: ['Last run succeeded', 'ok'],
+  failed: ['Last run failed', 'bad'],
+  interrupted: ['Last run was interrupted', 'bad'],
+};
+
+function JobRuns({ job }: { job: CronEntry }) {
+  const now = useNow();
+  const next = job.next_run_at
+    ? `Next run ${absolute(job.next_run_at)} your time`
+    : 'This schedule is not valid, so the job never runs. Remove it and add it again.';
+  if (!job.last_status || !job.last_run_at) {
+    return <span className="mt-1 block text-[12.5px] text-ink-2">Not run yet. {next}</span>;
+  }
+  const [label, tone] = JOB_RESULT[job.last_status];
+  const code = job.last_exit_code ? ` with exit code ${job.last_exit_code}` : '';
+  return (
+    <span className="mt-1 block text-[12.5px] text-ink-2">
+      <span className="inline-flex items-center gap-1.5">
+        <Dot tone={tone} />
+        {label}
+        {code}, started {relative(job.last_run_at, now)}
+      </span>
+      <span className="block">{next}</span>
+    </span>
+  );
+}
+
 function ScheduledJobs({ app, data }: Props) {
   const [schedule, setSchedule] = useState('');
   const [command, setCommand] = useState('');
@@ -738,7 +774,7 @@ function ScheduledJobs({ app, data }: Props) {
     <SettingsSection
       id="cron"
       title="Scheduled jobs"
-      description="Commands that run on a schedule in a fresh container from the app's image."
+      description="Commands that run on a schedule in a fresh container from the app's live production image. Schedules are in UTC, and the output is in the app's logs."
     >
       <Panel
         commands={[
@@ -759,6 +795,7 @@ function ScheduledJobs({ app, data }: Props) {
             >
               <span className="block font-mono text-[12.5px] break-all">{job.command}</span>
               <span className="block font-mono text-[12px] text-ink-3">{job.schedule}</span>
+              <JobRuns job={job} />
             </PanelItem>
           ))}
         </PanelList>
@@ -778,7 +815,7 @@ function ScheduledJobs({ app, data }: Props) {
           }
         >
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <Field label="Schedule" hint="Minute, hour, day, month, weekday.">
+            <Field label="Schedule" hint="Minute, hour, day, month, weekday, in UTC.">
               <Input
                 mono
                 value={schedule}

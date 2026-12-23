@@ -46,7 +46,12 @@ export const keys = {
 export const q = {
   apps: () => queryOptions({ queryKey: keys.apps, queryFn: client.listApps }),
   app: (name: string) =>
-    queryOptions({ queryKey: keys.app(name), queryFn: () => client.getApp(name) }),
+    queryOptions({
+      queryKey: keys.app(name),
+      queryFn: () => client.getApp(name),
+      // Scheduled jobs start and end without an event on the host stream.
+      refetchInterval: (query) => (query.state.data?.cron.length ? 60_000 : false),
+    }),
   deployments: (name: string) =>
     queryOptions({ queryKey: keys.deployments(name), queryFn: () => client.listDeployments(name) }),
   deployment: (name: string, id: string) =>
@@ -151,7 +156,7 @@ export function useHostEvents(): void {
       switch (event.type) {
         case 'log': {
           const { line } = event;
-          if (line.source === 'runtime') {
+          if (line.source === 'runtime' || line.source === 'cron') {
             cache.setQueryData<LogLine[]>(keys.logs(line.app), (lines) => appendLine(lines, line));
           } else if (line.deployment_id) {
             cache.setQueryData<LogLine[]>(

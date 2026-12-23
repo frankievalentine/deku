@@ -2132,20 +2132,25 @@ mod tests {
         let mut output = String::new();
         let exit = crate::console::run_once(
             &docker,
-            &format!("{name}-probe"),
-            "redis:7-alpine",
-            &[],
-            &[],
-            &[
-                "redis-cli".to_string(),
-                "-h".to_string(),
-                container_name.clone(),
-                "-p".to_string(),
-                "6379".to_string(),
-                "-a".to_string(),
-                "legacy-secret".to_string(),
-                "ping".to_string(),
-            ],
+            crate::console::OneOff {
+                name: &format!("{name}-probe"),
+                image: "redis:7-alpine",
+                env: &[],
+                volumes: &[],
+                command: &[
+                    "redis-cli".to_string(),
+                    "-h".to_string(),
+                    container_name.clone(),
+                    "-p".to_string(),
+                    "6379".to_string(),
+                    "-a".to_string(),
+                    "legacy-secret".to_string(),
+                    "ping".to_string(),
+                ],
+                labels: Default::default(),
+                memory: None,
+                cpu_quota: None,
+            },
             |_, line| output.push_str(line),
         )
         .await

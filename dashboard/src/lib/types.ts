@@ -133,6 +133,12 @@ export interface CronEntry {
   id: string;
   schedule: string;
   command: string;
+  last_run_at: string | null;
+  last_finished_at: string | null;
+  last_status: 'running' | 'ok' | 'failed' | 'interrupted' | null;
+  last_exit_code: number | null;
+  /** Null when the schedule is not valid. */
+  next_run_at: string | null;
 }
 
 export interface AppObjectStoreLink {
@@ -164,7 +170,7 @@ export interface LogLine {
   id: string;
   app: string;
   deployment_id: string | null;
-  source: 'build' | 'release' | 'runtime';
+  source: 'build' | 'release' | 'runtime' | 'cron';
   stream: LogStream;
   /** The process type, such as `web`; null when the daemon did not record one. */
   process: string | null;

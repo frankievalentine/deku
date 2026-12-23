@@ -1583,7 +1583,19 @@ pub async fn rollback(
         None => queries::ensure_production_environment(pool, app_id).await?,
     };
 
-    let target = resolve_rollback_target(pool, app_id, &environment, to_deployment_id).await?;
+    // The API checked this before it answered, but a deploy that finished while this rollback waited
+    // its turn can change the answer. Say so, or whoever follows the rollback waits forever.
+    let target = match resolve_rollback_target(pool, app_id, &environment, to_deployment_id).await {
+        Ok(target) => target,
+        Err(error) => {
+            events.emit(
+                Some(app_id.to_string()),
+                "deploy.rollback.rejected",
+                Some(serde_json::json!({ "error": error.to_string() })),
+            );
+            return Err(error);
+        }
+    };
 
     let image_tag = target
         .image_tag

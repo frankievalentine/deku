@@ -1,0 +1,11 @@
+[build]
+builder = "dockerfile"
+dockerfile = "Dockerfile"
+context = "."
+
+[deploy]
+healthcheck = "/health"
+port = 3000
+wait = 3
+timeout = 5
+attempts = 3

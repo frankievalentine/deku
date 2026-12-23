@@ -124,7 +124,9 @@ A deploy token can only trigger deploys for its own app. See [Deploy tokens](/de
   first
 - `deploy list <app>` — tabular deployment history, with the URL each deployment is currently
   reachable at (`-` once it is no longer retained, or when no `global_domain` is set)
-- `deploy rollback <app> [--to <id>]`
+- `deploy rollback <app> [--to <id>] [--environment <slug>]` — deploy the previous release's image
+  again, or the one named. It runs that image's `release:` command, follows the deploy to its end,
+  and exits `1` if it fails, which leaves the current version serving
 
 ### `deku domains`
 
@@ -140,7 +142,7 @@ A deploy token can only trigger deploys for its own app. See [Deploy tokens](/de
 - `logs <app> [-n 100]` — stored lines, build, release and runtime, for every deployment
 - `logs <app> --follow [--timeout secs]` — live log lines over SSE; `--timeout` stops after idle seconds
 - `logs <app> --search <term>` — case-insensitive full-text search over stored lines
-- `logs <app> --source build|release|runtime` (or several, such as `build,release`), `--stream stdout|stderr`, `--level ERROR` — narrow by origin
+- `logs <app> --source build|release|runtime|cron` (or several, such as `build,release`), `--stream stdout|stderr`, `--level ERROR` — narrow by origin
 - `logs <app> --deployment <id>`, `--environment <slug>` — narrow to one deployment or environment
 
 Lines are stored, so a retired deployment's logs remain readable. See [Logs](/logs/).
@@ -300,9 +302,11 @@ See [Backups](/backups/).
 
 ### `deku cron`
 
-- `cron list <app>`
-- `cron add <app> <schedule> <command>`
+- `cron list <app>` — each job with its next run, last run, and how that ended
+- `cron add <app> <schedule> <command>` — the schedule has five fields, in UTC
 - `cron remove <app> <id>`
+
+See [Scheduled jobs](/scheduled-jobs/).
 
 ### `deku checks`
 

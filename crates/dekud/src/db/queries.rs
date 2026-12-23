@@ -1561,10 +1561,17 @@ pub struct Network {
     pub name: String,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CronEntry {
     pub id: String,
+    pub app_id: String,
     pub schedule: String,
     pub command: String,
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub last_finished_at: Option<DateTime<Utc>>,
+    /// `running`, `ok`, `failed` or `interrupted`; `None` until the first run.
+    pub last_status: Option<String>,
+    pub last_exit_code: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -2269,23 +2276,105 @@ pub async fn set_app_tls(pool: &SqlitePool, app_id: &str, enabled: bool) -> Resu
 
 // ── Cron entries ──────────────────────────────────────────────────────────────
 
+const CRON_COLUMNS: &str = "id, app_id, schedule, command, last_run_at, last_finished_at, \
+                            last_status, last_exit_code";
+
 pub async fn list_cron_entries(pool: &SqlitePool, app_id: &str) -> Result<Vec<CronEntry>> {
-    let rows = sqlx::query!(
-        r#"SELECT id as "id!", app_id as "app_id!", schedule as "schedule!",
-              command as "command!", created_at as "created_at!: chrono::DateTime<chrono::Utc>"
-           FROM cron_entries WHERE app_id = ?1 ORDER BY created_at"#,
-        app_id
+    Ok(sqlx::query_as::<_, CronEntry>(sqlx::AssertSqlSafe(format!(
+        "SELECT {CRON_COLUMNS} FROM cron_entries WHERE app_id = ?1 ORDER BY created_at"
+    )))
+    .bind(app_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// The scheduled jobs of every app.
+pub async fn list_all_cron_entries(pool: &SqlitePool) -> Result<Vec<CronEntry>> {
+    Ok(sqlx::query_as::<_, CronEntry>(sqlx::AssertSqlSafe(format!(
+        "SELECT {CRON_COLUMNS} FROM cron_entries ORDER BY created_at"
+    )))
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Mark a job as running. `false` when its previous run has not finished, or it was removed.
+pub async fn start_cron_run(pool: &SqlitePool, id: &str) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE cron_entries SET last_status = 'running', last_run_at = ?2, \
+         last_finished_at = NULL, last_exit_code = NULL \
+         WHERE id = ?1 AND last_status IS NOT 'running'",
+    )
+    .bind(id)
+    .bind(Utc::now())
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Store how a job's run ended. `false` when the job was removed while it ran.
+pub async fn finish_cron_run(
+    pool: &SqlitePool,
+    id: &str,
+    status: &str,
+    exit_code: Option<i32>,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE cron_entries SET last_status = ?2, last_exit_code = ?3, last_finished_at = ?4 \
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(exit_code)
+    .bind(Utc::now())
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Forget a run that turned out to have nothing to start.
+pub async fn clear_cron_run(pool: &SqlitePool, id: &str) -> Result<()> {
+    sqlx::query("UPDATE cron_entries SET last_status = NULL, last_run_at = NULL WHERE id = ?1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_cron_entries(pool: &SqlitePool, app_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM cron_entries WHERE app_id = ?1")
+        .bind(app_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Jobs whose last run did not succeed: job id, app name, command, status and exit code.
+pub async fn list_failed_cron_runs(
+    pool: &SqlitePool,
+) -> Result<Vec<(String, String, String, String, Option<i64>)>> {
+    Ok(sqlx::query_as(
+        "SELECT c.id, a.name, c.command, c.last_status, c.last_exit_code \
+         FROM cron_entries c JOIN apps a ON a.id = c.app_id \
+         WHERE c.last_status IN ('failed', 'interrupted')",
     )
     .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| CronEntry {
-            id: r.id,
-            schedule: r.schedule,
-            command: r.command,
-        })
-        .collect())
+    .await?)
+}
+
+/// When an app last stored a log line from `source`.
+pub async fn last_log_line_at(
+    pool: &SqlitePool,
+    app_id: &str,
+    source: &str,
+) -> Result<Option<DateTime<Utc>>> {
+    Ok(sqlx::query_scalar(
+        "SELECT created_at FROM log_lines WHERE app_id = ?1 AND source = ?2 \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(app_id)
+    .bind(source)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub async fn add_cron_entry(
@@ -2309,8 +2398,13 @@ pub async fn add_cron_entry(
     .await?;
     Ok(CronEntry {
         id,
+        app_id: app_id.to_string(),
         schedule: schedule.to_string(),
         command: command.to_string(),
+        last_run_at: None,
+        last_finished_at: None,
+        last_status: None,
+        last_exit_code: None,
     })
 }
 
@@ -2655,6 +2749,47 @@ pub async fn delete_service_backup(pool: &SqlitePool, id: &str) -> Result<()> {
         .execute(pool)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod cron_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_job_does_not_start_again_while_it_runs() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
+        crate::db::migrate(&pool).await.expect("migrate");
+        let app = create_app(
+            &pool,
+            &NewApp {
+                name: "shop".to_string(),
+            },
+        )
+        .await
+        .expect("app");
+        let job = add_cron_entry(&pool, &app.id, "* * * * *", "true")
+            .await
+            .expect("job");
+
+        assert!(start_cron_run(&pool, &job.id).await.expect("start"));
+        assert!(!start_cron_run(&pool, &job.id).await.expect("overlap"));
+        assert!(finish_cron_run(&pool, &job.id, "failed", Some(3))
+            .await
+            .expect("finish"));
+        let failed = list_failed_cron_runs(&pool).await.expect("failed");
+        assert_eq!(failed.len(), 1);
+        assert_eq!((failed[0].1.as_str(), failed[0].4), ("shop", Some(3)));
+
+        assert!(start_cron_run(&pool, &job.id).await.expect("start again"));
+        assert!(list_failed_cron_runs(&pool)
+            .await
+            .expect("failed")
+            .is_empty());
+    }
 }
 
 #[cfg(test)]

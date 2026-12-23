@@ -2009,6 +2009,13 @@ async fn delete_app(
         }
     }))
     .await;
+    // Its scheduled jobs go before their containers, so none starts again.
+    if let Err(e) = queries::delete_cron_entries(&state.pool, &app.id).await {
+        return internal_error(e).into_response();
+    }
+    if let Err(error) = crate::jobs::stop_for_app(&state.docker, &app.id).await {
+        tracing::warn!(error = %error, "could not stop the scheduled jobs of {name}");
+    }
     // Lines still queued for the app would otherwise be written after it is gone.
     if let Err(error) = state.logs.flush().await {
         tracing::warn!(error = %error, "could not flush log lines before destroying {name}");

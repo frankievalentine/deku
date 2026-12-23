@@ -28,7 +28,7 @@ pub struct LogsArgs {
     environment: Option<String>,
     #[arg(
         long,
-        help = "build, release or runtime, or several separated by commas (default: all)"
+        help = "build, release, runtime or cron, or several separated by commas (default: all)"
     )]
     source: Option<String>,
     #[arg(long, help = "stdout or stderr")]
@@ -73,7 +73,7 @@ pub async fn run(args: LogsArgs, client: &DekuClient) -> Result<()> {
                     .await?;
             }
             None => {
-                client.stream_sse(&path, &mut handler).await?;
+                client.open_sse(&path).await?.read(&mut handler).await?;
             }
         }
     } else {

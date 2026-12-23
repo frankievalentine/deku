@@ -21,7 +21,7 @@ deku ps limits my-app --process worker --memory 1g --cpu 500m
 
 - `--memory` accepts `k`, `m`, and `g` suffixes, or a plain byte count: `512m`, `1g`, `268435456`.
 - `--cpu` accepts decimal cores or millicores: `0.5`, `500m`.
-- `--process` scopes the limit to one process type. Omit it to set the default for every process.
+- `--process` scopes the limit to one process type. Omit it to set the default for every process. Use `cron` for [scheduled jobs](/scheduled-jobs/).
 
 Values are checked when you set them. An unparseable `--memory` or `--cpu` is rejected, and a request with neither is refused.
 

@@ -1302,6 +1302,19 @@ pub struct AddCronBody {
     pub command: String,
 }
 
+fn cron_json(entry: &queries::CronEntry) -> serde_json::Value {
+    serde_json::json!({
+        "id": entry.id,
+        "schedule": entry.schedule,
+        "command": entry.command,
+        "last_run_at": entry.last_run_at,
+        "last_finished_at": entry.last_finished_at,
+        "last_status": entry.last_status,
+        "last_exit_code": entry.last_exit_code,
+        "next_run_at": crate::jobs::next_run(&entry.schedule, chrono::Utc::now()),
+    })
+}
+
 #[utoipa::path(
     get,
     path = "/api/apps/{app}/cron",
@@ -1319,16 +1332,7 @@ pub async fn cron_list(
     };
     match queries::list_cron_entries(&state.pool, &app_record.id).await {
         Ok(entries) => {
-            let json: Vec<_> = entries
-                .iter()
-                .map(|e| {
-                    serde_json::json!({
-                        "id": e.id,
-                        "schedule": e.schedule,
-                        "command": e.command,
-                    })
-                })
-                .collect();
+            let json: Vec<_> = entries.iter().map(cron_json).collect();
             (StatusCode::OK, Json(serde_json::json!(json))).into_response()
         }
         Err(e) => internal_error(e).into_response(),
@@ -1341,28 +1345,29 @@ pub async fn cron_list(
     tag = "cron",
     params(("app" = String, Path, description = "App name")),
     request_body = AddCronBody,
-    responses((status = 201, description = "Add a cron job"))
+    responses(
+        (status = 201, description = "Add a cron job"),
+        (status = 400, description = "The schedule is not valid, or the command is empty")
+    )
 )]
 pub async fn cron_add(
     State(state): State<SharedState>,
     Path(app): Path<String>,
     Json(body): Json<AddCronBody>,
 ) -> impl IntoResponse {
+    let (schedule, command) = (body.schedule.trim(), body.command.trim());
+    if let Err(error) = crate::jobs::parse_schedule(schedule) {
+        return super::bad_request(error).into_response();
+    }
+    if command.is_empty() {
+        return super::bad_request("command must not be empty").into_response();
+    }
     let app_record = match queries::get_app(&state.pool, &app).await {
         Ok(a) => a,
         Err(_) => return not_found(format!("app '{app}' not found")).into_response(),
     };
-    match queries::add_cron_entry(&state.pool, &app_record.id, &body.schedule, &body.command).await
-    {
-        Ok(entry) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({
-                "id": entry.id,
-                "schedule": entry.schedule,
-                "command": entry.command,
-            })),
-        )
-            .into_response(),
+    match queries::add_cron_entry(&state.pool, &app_record.id, schedule, command).await {
+        Ok(entry) => (StatusCode::CREATED, Json(cron_json(&entry))).into_response(),
         Err(e) => internal_error(e).into_response(),
     }
 }

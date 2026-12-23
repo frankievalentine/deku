@@ -24,7 +24,7 @@ deku auth status my-app
 deku auth disable my-app
 ```
 
-When enabled, Deku writes an htpasswd file next to the app's Angie config (mode `0600`) and adds
+When enabled, Deku writes an htpasswd file next to the app's Angie config (readable only by root and Angie) and adds
 `auth_basic` + `auth_basic_user_file` to the vhost. The password is stored as a SHA-512 `crypt()`
 hash (`$6$…`), which Angie/NGINX accept; the plaintext is never written anywhere.
 

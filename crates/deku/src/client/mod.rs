@@ -101,9 +101,9 @@ impl DekuClient {
         self.handle_response(res).await
     }
 
-    /// Stream SSE events, calling `on_line` for each `data:` field. Stops when
-    /// `on_line` returns false.
-    pub async fn stream_sse(&self, path: &str, on_line: impl FnMut(&str) -> bool) -> Result<()> {
+    /// Open an SSE stream and return once the daemon is sending events to it, so a request made
+    /// next cannot have its first events missed. Read it with [`EventStream::read`].
+    pub async fn open_sse(&self, path: &str) -> Result<EventStream> {
         let url = format!("{}{path}", self.base_url);
         let res = self
             .http
@@ -111,7 +111,7 @@ impl DekuClient {
             .header("Accept", "text/event-stream")
             .send()
             .await?;
-        consume_sse(res, None, on_line).await
+        Ok(EventStream(ensure_success(res).await?))
     }
 
     /// Stream SSE events, stopping after `idle` with no data.
@@ -178,6 +178,35 @@ fn base_url(config: &LocalDekuConfig) -> String {
     format!("http://localhost:{}", config.effective_api_port())
 }
 
+/// An SSE stream the daemon has already started.
+pub struct EventStream(reqwest::Response);
+
+impl EventStream {
+    /// Call `on_line` for each `data:` field. Stops when `on_line` returns false.
+    pub async fn read(self, on_line: impl FnMut(&str) -> bool) -> Result<()> {
+        consume_sse(self.0, None, on_line).await
+    }
+}
+
+/// Turn an error response into the message the daemon sent with it.
+async fn ensure_success(res: reqwest::Response) -> Result<reqwest::Response> {
+    if res.status().is_success() {
+        return Ok(res);
+    }
+    let status = res.status();
+    let body = res.text().await.unwrap_or_default();
+    let message = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned)
+        })
+        .unwrap_or(body);
+    Err(anyhow!("HTTP {status}: {message}"))
+}
+
 /// Parse an SSE response body, calling `on_line` for each `data:` field.
 /// When `idle` is set, stops after that long with no data.
 async fn consume_sse(
@@ -187,21 +216,7 @@ async fn consume_sse(
 ) -> Result<()> {
     use futures::StreamExt;
 
-    if !res.status().is_success() {
-        let status = res.status();
-        let body = res.text().await.unwrap_or_default();
-        let message = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("error")
-                    .and_then(serde_json::Value::as_str)
-                    .map(ToOwned::to_owned)
-            })
-            .unwrap_or(body);
-        return Err(anyhow!("HTTP {status}: {message}"));
-    }
-
+    let res = ensure_success(res).await?;
     let mut stream = res.bytes_stream();
     let mut buf = String::new();
     loop {

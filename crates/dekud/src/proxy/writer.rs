@@ -272,9 +272,40 @@ fn write_htpasswd(path: &Path, username: &str, hash: &str) -> Result<()> {
         .with_context(|| format!("writing htpasswd file {}", path.display()))?;
     file.sync_all()
         .with_context(|| format!("syncing htpasswd file {}", path.display()))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+    // Angie reads this file in its worker processes, which do not run as root. Without the group,
+    // it answers 500 even to the right password.
+    let mode = match angie_worker_gid() {
+        Some(gid) => {
+            std::os::unix::fs::chown(path, None, Some(gid))
+                .with_context(|| format!("setting the group of {}", path.display()))?;
+            0o640
+        }
+        None => 0o600,
+    };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
         .with_context(|| format!("setting htpasswd permissions on {}", path.display()))?;
     Ok(())
+}
+
+/// The group Angie's workers run in: `angie` for the packages Deku installs, `nobody` for a build
+/// that names no user. `None` when `dekud` is not root, since only root can hand a file over.
+fn angie_worker_gid() -> Option<u32> {
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    if unsafe { libc::geteuid() } != 0 {
+        return None;
+    }
+    let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
+    ["angie", "nobody"]
+        .iter()
+        .find_map(|user| primary_gid(&passwd, user))
+}
+
+/// The primary group of `user` in the text of `/etc/passwd`.
+fn primary_gid(passwd: &str, user: &str) -> Option<u32> {
+    passwd.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next() == Some(user)).then(|| fields.nth(2)?.parse().ok())?
+    })
 }
 
 fn remove_htpasswd(path: &Path) -> Result<()> {
@@ -665,6 +696,14 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_group_angie_workers_run_in() {
+        let passwd =
+            "root:x:0:0:root:/root:/bin/bash\nangie:x:101:102:angie:/var/cache:/sbin/nologin\n";
+        assert_eq!(super::primary_gid(passwd, "angie"), Some(102));
+        assert_eq!(super::primary_gid(passwd, "nobody"), None);
+    }
+
+    #[test]
     fn writes_basic_auth_directive_and_htpasswd() {
         let temp = tempfile::tempdir().expect("tempdir should create");
         let conf_dir = temp.path();
@@ -708,7 +747,7 @@ mod tests {
                 .permissions()
                 .mode()
                 & 0o777;
-            assert_eq!(mode, 0o600, "htpasswd must be 0600");
+            assert_eq!(mode & 0o007, 0, "other users must not read htpasswd");
         }
     }
 
