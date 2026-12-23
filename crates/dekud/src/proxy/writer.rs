@@ -264,16 +264,20 @@ pub fn write_app_config(
 }
 
 fn write_htpasswd(path: &Path, username: &str, hash: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     let mut file = std::fs::File::create(path)
         .with_context(|| format!("creating htpasswd file {}", path.display()))?;
     file.write_all(format!("{username}:{hash}\n").as_bytes())
         .with_context(|| format!("writing htpasswd file {}", path.display()))?;
     file.sync_all()
         .with_context(|| format!("syncing htpasswd file {}", path.display()))?;
-    // Angie reads this file in its worker processes, which do not run as root. Without the group,
-    // it answers 500 even to the right password.
+    let_angie_read(path)
+}
+
+/// Angie reads a password file in its worker processes, which do not run as root. Without the
+/// group, it answers 500 even to the right password.
+fn let_angie_read(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
     let mode = match angie_worker_gid() {
         Some(gid) => {
             std::os::unix::fs::chown(path, None, Some(gid))
@@ -283,7 +287,26 @@ fn write_htpasswd(path: &Path, username: &str, hash: &str) -> Result<()> {
         None => 0o600,
     };
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-        .with_context(|| format!("setting htpasswd permissions on {}", path.display()))?;
+        .with_context(|| format!("setting htpasswd permissions on {}", path.display()))
+}
+
+/// Give Angie access to password files written before v0.4.0, which only root could read. They
+/// are otherwise rewritten only when their app's config changes.
+pub fn repair_htpasswd_access(conf_dir: &Path) -> Result<()> {
+    if !conf_dir.exists() {
+        return Ok(());
+    }
+    for entry in
+        std::fs::read_dir(conf_dir).with_context(|| format!("reading {}", conf_dir.display()))?
+    {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "htpasswd")
+        {
+            let_angie_read(&path)?;
+        }
+    }
     Ok(())
 }
 
