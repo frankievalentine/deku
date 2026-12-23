@@ -8,7 +8,7 @@ catalogs, and has health-checked deploys and one-command rollback from the start
 
 Coolify, Dokploy and Dokku also turn your own server into a hosting platform, and each covers more
 ground. This page shows where they differ. It was last checked on December 22, 2026, against Deku
-0.3.0, Coolify 4.7, Dokploy 0.31 and Dokku 0.38. If something is out of date,
+0.4.0, Coolify 4.7, Dokploy 0.31 and Dokku 0.38. If something is out of date,
 [open an issue](https://github.com/frankievalentine/deku/issues).
 
 ## Which one to choose

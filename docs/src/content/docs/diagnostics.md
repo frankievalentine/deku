@@ -15,7 +15,7 @@ deku doctor
 Status: ok
 CHECK              STATE  DETAIL
 ------------------------------------------------------------------------
-daemon             ok     dekud v0.3.0
+daemon             ok     dekud v0.4.0
 database           ok     query succeeded
 docker             ok     daemon reachable
 angie_config_dir   ok     /etc/angie/conf.d/deku

@@ -62,7 +62,7 @@ X-Deku-Signature: sha256=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b
 {
   "event": "pre_deploy",
   "timestamp": "2026-09-17T20:33:42.512Z",
-  "deku_version": "v0.3.0",
+  "deku_version": "v0.4.0",
   "app": { "id": "…", "name": "my-app" },
   "deployment": { "id": "…", "image_tag": "deku/my-app:492165515d72", "status": "deploying" },
   "detail": { "image_tag": "deku/my-app:492165515d72" }

@@ -108,4 +108,5 @@ to you:
 | Encryption key | Not generated for an existing install. Add one as described in [Backups](/backups/#encryption-at-rest). |
 | File locations | An install under `~/.deku` keeps using it. |
 | Certificates for app domains | Off until you run `deku acme custom-domains on`. Apps with installed certificates keep serving them. |
+| Scheduled jobs | From v0.4.0, Deku runs them. Jobs you saved in an earlier version start running on their schedule, in UTC. Check them with `deku cron list <app>`. |
 | Interrupted deploys | A deploy that was running when `dekud` stopped is marked failed on start, and its containers are removed. |
