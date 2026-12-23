@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Deku does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove tokens, passwords, and config values from anything you paste.
+
+        Found a security problem? [Report it privately](https://github.com/frankievalentine/deku/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include what you expected instead, and any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `deku apps create my-app`
+        2. Run `deku deploy run my-app --path .`
+        3. The deploy fails at the health check
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Deku version
+      description: Run `deku version`.
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Server operating system
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `deku doctor`
+      description: Leave this empty if the command does not run, and say so above.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The deploy output, `deku logs <app> -n 100`, or `journalctl -u deku -n 100`, whichever shows the problem.
+      render: text

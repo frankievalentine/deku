@@ -1,0 +1,9 @@
+# Blank issues stay on for questions, which fit neither form.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/frankievalentine/deku/security/advisories/new
+    about: Send it privately, so it can be fixed before it is public.
+  - name: Documentation
+    url: https://get-deku.vercel.app/get-started/
+    about: Setup, deploys, backups, and the CLI reference.
