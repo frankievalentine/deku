@@ -18,6 +18,7 @@ mod deploy;
 mod deploy_lock;
 mod events;
 mod hooks;
+mod jobs;
 mod logs;
 mod metrics;
 mod objectstore;
@@ -159,6 +160,7 @@ async fn main() -> Result<()> {
     }
 
     backup_scheduler::spawn(state.clone());
+    jobs::spawn(state.clone());
     acme::watcher::spawn(state.clone());
     alerts::spawn(state.clone());
     logs::spawn_maintenance(state.clone());

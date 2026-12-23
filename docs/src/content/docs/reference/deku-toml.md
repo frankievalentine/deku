@@ -58,6 +58,10 @@ These settings are applied by the live deploy pipeline in `dekud`, not just docu
 Deku records them with each deployment, so a redeploy or a rollback uses the settings its release was
 built with.
 
+A rollback is a new deploy of the earlier image, so it runs that image's `release:` command again.
+Release commands must be safe to run more than once. A rollback does not undo migrations, so the
+earlier version has to work with the current schema.
+
 Every running web replica is checked before a deploy switches traffic, and all ready replicas are
 added to the proxy upstream pool. A single unhealthy replica fails the deploy and leaves the
 previous version serving, and the failure names the replicas that did not become ready. This is why

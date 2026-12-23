@@ -121,6 +121,7 @@ retire = 60
 
 The documentation is published at <https://get-deku.vercel.app/>:
 
+- [Compared with Coolify, Dokploy and Dokku](https://get-deku.vercel.app/comparison/), and when to choose one of them
 - [Installation and uninstall](https://get-deku.vercel.app/installation/)
 - [Production checklist](https://get-deku.vercel.app/production/) for firewall, dashboard access, keys, and upgrades
 - [Get started](https://get-deku.vercel.app/get-started/) with the first app and deploy
@@ -128,6 +129,7 @@ The documentation is published at <https://get-deku.vercel.app/>:
 - [Deploy tokens](https://get-deku.vercel.app/deploy-tokens/) for deploying from CI without the dashboard token
 - [Lifecycle hooks](https://get-deku.vercel.app/hooks/) for CI gates and deploy notifications
 - [Runtime access](https://get-deku.vercel.app/runtime-access/) for `deku run` and `deku exec`
+- [Scheduled jobs](https://get-deku.vercel.app/scheduled-jobs/) for running commands on a cron schedule
 - [Resource limits](https://get-deku.vercel.app/resource-limits/) for memory and CPU caps
 - [Backups](https://get-deku.vercel.app/backups/) for on-demand and scheduled datastore backups
 - [Diagnostics](https://get-deku.vercel.app/diagnostics/) for host checks and log streaming
@@ -145,6 +147,7 @@ The documentation is published at <https://get-deku.vercel.app/>:
 - `docs/`: Starlight documentation site
 - `scripts/`: installer, release packaging, and smoke tests
 - `templates/`: local starter app catalog for common framework deploys
+- `examples/showcase/`: a demo app that uses Deku's features, with a script that checks them on a server
 
 ## Development
 
@@ -177,6 +180,16 @@ cd docs && bun run build
 ```
 
 The dashboard build output lives in `dashboard/dist`. Packaged installs consume that output through the release `deku-dashboard.tar.gz` artifact rather than embedding a compiled dashboard snapshot into `dekud`.
+
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## More from me
+
+- [Runyard](https://github.com/frankievalentine/runyard): a self-hosted dashboard for your CI runners
+- [Powerhouse](https://github.com/frankievalentine/powerhouse): your team's own AI agents, on Cloudflare Workers
+- [Scrollback](https://github.com/frankievalentine/Scrollback): your coding-agent sessions in one place, with summaries
 
 ## License
 

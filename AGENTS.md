@@ -75,7 +75,7 @@ Deploy and roll back:
 deku deploy run <app> --path /absolute/path/to/source
 deku deploy run <app> --image nginx:alpine
 deku deploy list <app>
-deku deploy rollback <app>
+deku deploy rollback <app>       # follows the rollback; exits 1 if it fails
 ```
 
 Put migrations in a `release:` entry in the image's Procfile. That entry runs on every deploy, and a failure fails the deploy, so a broken migration never reaches the running app. Use `deku run` only for one-off tasks you trigger by hand.
@@ -97,6 +97,14 @@ deku exec <app> ls -la /app               # inside the running web container
 ```
 
 Use `exec` for inspection only. It writes to the live container, and the change is lost on the next deploy.
+
+Run a command on a schedule. Times are in UTC, and each run uses a fresh container from the live production image:
+
+```bash
+deku cron add <app> '0 3 * * *' 'python manage.py cleanup'
+deku cron list <app>                 # next run, last run, and how it ended
+deku logs <app> --source cron -n 100
+```
 
 Control traffic and resources:
 
@@ -193,6 +201,7 @@ Supported today:
 - Deploy run, list, and rollback
 - Logs and process inspection
 - Runtime access with `deku run` and `deku exec`
+- Scheduled jobs with `deku cron`
 - Maintenance mode and redirects
 - Resource limits
 - Object-store and service backups, on demand and on a schedule

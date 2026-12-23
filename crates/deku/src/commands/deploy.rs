@@ -1,4 +1,4 @@
-use crate::client::DekuClient;
+use crate::client::{DekuClient, EventStream};
 use anyhow::{anyhow, Context, Result};
 use clap::{Args, Subcommand};
 
@@ -85,8 +85,6 @@ pub async fn run(args: DeployArgs, client: &DekuClient) -> Result<()> {
             build_host,
             environment,
         } => {
-            let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-
             if let Some(img) = image {
                 println!("Deploying image '{img}' to app '{app}'...");
                 let mut body = serde_json::json!({ "source": "image", "image": img });
@@ -99,11 +97,12 @@ pub async fn run(args: DeployArgs, client: &DekuClient) -> Result<()> {
                 if let Some(e) = environment {
                     body["environment"] = serde_json::Value::String(e);
                 }
+                let events = open_events(client, &app).await?;
                 client
                     .post(&format!("/api/apps/{app}/deploy"), body)
                     .await?;
                 println!("Deploy started. Streaming logs:");
-                stream_deploy_logs(client, &app, &since).await?;
+                follow_deploy(events, &app, "deploy", DeployFollower::deploy()).await?;
             } else {
                 // Build a tar.gz of the source directory and upload it
                 let src = std::path::Path::new(&path)
@@ -130,9 +129,10 @@ pub async fn run(args: DeployArgs, client: &DekuClient) -> Result<()> {
                     query.push('?');
                     query.push_str(&params.join("&"));
                 }
+                let events = open_events(client, &app).await?;
                 client.post_archive(&query, archive).await?;
                 println!("Deploy started. Streaming logs:");
-                stream_deploy_logs(client, &app, &since).await?;
+                follow_deploy(events, &app, "deploy", DeployFollower::deploy()).await?;
             }
         }
 
@@ -225,6 +225,7 @@ pub async fn run(args: DeployArgs, client: &DekuClient) -> Result<()> {
             to,
             environment,
         } => {
+            let events = open_events(client, &app).await?;
             let mut body = serde_json::json!({});
             if let Some(id) = to {
                 body["deployment_id"] = serde_json::Value::String(id);
@@ -235,7 +236,9 @@ pub async fn run(args: DeployArgs, client: &DekuClient) -> Result<()> {
             client
                 .post(&format!("/api/apps/{app}/rollback"), body)
                 .await?;
-            println!("Rollback started.");
+            println!("Rollback started. Streaming logs:");
+            follow_deploy(events, &app, "rollback", DeployFollower::rollback()).await?;
+            println!("Rolled back '{app}'.");
         }
     }
     Ok(())
@@ -253,55 +256,182 @@ fn build_archive(source_dir: &std::path::Path) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Print a deploy's events until it ends. Anything but a live deploy is an error, so the command
-/// exits non-zero and a script or CI job stops there.
-async fn stream_deploy_logs(client: &DekuClient, app: &str, since: &str) -> Result<()> {
-    let unfinished = format!(
-        "could not follow the deploy to its end; check `deku deploy list {app}` for the result"
-    );
-    let mut live = None;
-    client
-        .stream_sse(
-            &format!("/api/apps/{app}/events/stream?since={since}"),
-            |data| {
-                if let Ok(evt) = serde_json::from_str::<serde_json::Value>(data) {
-                    let etype = evt["event_type"].as_str().unwrap_or("");
-                    if etype.starts_with("build.") || etype.starts_with("deploy.") {
-                        let payload = crate::client::event_payload(&evt);
-                        if let Some(line) = payload["line"].as_str() {
-                            println!("  {line}");
-                        } else {
-                            if let Some(url) = payload["url"].as_str() {
-                                println!("[{etype}] {url}");
-                            } else if let Some(error) = payload["error"].as_str() {
-                                println!("[{etype}] {error}");
-                            } else {
-                                println!("[{etype}]");
-                            }
-                            // The build's own address stays valid while the
-                            // deployment is retained, after later deploys too.
-                            if let Some(build_url) = payload["deployment_url"].as_str() {
-                                println!("  this build: {build_url}");
-                            }
-                        }
+/// How far a followed deploy has come.
+#[derive(Debug, PartialEq)]
+enum Progress {
+    Running,
+    Succeeded,
+    Failed,
+}
 
-                        // `deploy.rollback` is mid-deploy: the terminal outcome and
-                        // the reason arrive in the following `deploy.failed` event.
-                        if matches!(etype, "deploy.live" | "deploy.failed") {
-                            live = Some(etype == "deploy.live");
-                            return false;
-                        }
-                    }
+/// Reads an app's event stream from the start of one deploy to its end.
+struct DeployFollower {
+    /// The event the followed deploy begins with. A deploy waits for one that is already running,
+    /// whose outcome must not be taken for its own.
+    begins_with: &'static str,
+    started: bool,
+}
+
+impl DeployFollower {
+    fn deploy() -> Self {
+        Self {
+            begins_with: "deploy.started",
+            started: false,
+        }
+    }
+
+    fn rollback() -> Self {
+        Self {
+            begins_with: "deploy.rollback.started",
+            started: false,
+        }
+    }
+
+    /// The lines to print for an event, and where the deploy stands after it.
+    fn read(&mut self, event: &serde_json::Value) -> (Vec<String>, Progress) {
+        let etype = event["event_type"].as_str().unwrap_or("");
+        let payload = crate::client::event_payload(event);
+
+        if etype == self.begins_with {
+            self.started = true;
+        }
+        // The daemon gave up on the rollback before it began, so nothing else follows.
+        let rejected = etype == "deploy.rollback.rejected";
+        if !(self.started || rejected)
+            || !(etype.starts_with("build.") || etype.starts_with("deploy."))
+        {
+            return (Vec::new(), Progress::Running);
+        }
+
+        let mut lines = Vec::new();
+        if let Some(line) = payload["line"].as_str() {
+            lines.push(format!("  {line}"));
+        } else if etype == "deploy.replica_ready" && payload["ready"] == false {
+            let replica = payload["replica"].as_u64().unwrap_or(0);
+            lines.push(format!(
+                "[deploy.replica_not_ready] web replica {replica} failed its health check"
+            ));
+        } else if let Some(detail) = ["url", "error", "reason"]
+            .iter()
+            .find_map(|key| payload[*key].as_str())
+        {
+            lines.push(format!("[{etype}] {detail}"));
+        } else {
+            lines.push(format!("[{etype}]"));
+        }
+        // The build's own address stays valid while the deployment is retained, after later
+        // deploys too.
+        if let Some(build_url) = payload["deployment_url"].as_str() {
+            lines.push(format!("  this build: {build_url}"));
+        }
+
+        // `deploy.live` only says traffic moved, and an app without a web process never sends it.
+        // `deploy.rollback` is mid-deploy: the outcome arrives in the `deploy.failed` after it.
+        let progress = match etype {
+            "deploy.complete" => Progress::Succeeded,
+            "deploy.failed" | "deploy.rollback.rejected" => Progress::Failed,
+            _ => Progress::Running,
+        };
+        (lines, progress)
+    }
+}
+
+/// Connect to an app's events. Call this before asking for the deploy, so none of its events is
+/// missed.
+async fn open_events(client: &DekuClient, app: &str) -> Result<EventStream> {
+    client
+        .open_sse(&format!("/api/apps/{app}/events/stream"))
+        .await
+}
+
+/// Print a deploy's events until it ends. Anything but a finished deploy is an error, so the
+/// command exits non-zero and a script or CI job stops there.
+async fn follow_deploy(
+    events: EventStream,
+    app: &str,
+    what: &str,
+    mut follower: DeployFollower,
+) -> Result<()> {
+    let unfinished = format!(
+        "could not follow the {what} to its end; check `deku deploy list {app}` for the result"
+    );
+    let mut progress = Progress::Running;
+    events
+        .read(|data| {
+            if let Ok(event) = serde_json::from_str::<serde_json::Value>(data) {
+                let (lines, now) = follower.read(&event);
+                for line in lines {
+                    println!("{line}");
                 }
-                true
-            },
-        )
+                progress = now;
+            }
+            progress == Progress::Running
+        })
         .await
         .context(unfinished.clone())?;
 
-    match live {
-        Some(true) => Ok(()),
-        Some(false) => Err(anyhow!("the deploy of '{app}' failed")),
-        None => Err(anyhow!(unfinished)),
+    match progress {
+        Progress::Succeeded => Ok(()),
+        Progress::Failed => Err(anyhow!("the {what} of '{app}' failed")),
+        Progress::Running => Err(anyhow!(unfinished)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn event(event_type: &str, payload: Value) -> Value {
+        json!({ "event_type": event_type, "payload": payload.to_string() })
+    }
+
+    #[test]
+    fn a_failed_health_check_is_not_reported_as_ready() {
+        let mut follower = DeployFollower::deploy();
+        follower.read(&event("deploy.started", json!({ "deploy_id": "a" })));
+        let (lines, progress) = follower.read(&event(
+            "deploy.replica_ready",
+            json!({ "replica": 0, "port": 30000, "ready": false }),
+        ));
+        assert_eq!(
+            lines,
+            ["[deploy.replica_not_ready] web replica 0 failed its health check"]
+        );
+        assert_eq!(progress, Progress::Running);
+
+        let (lines, _) = follower.read(&event(
+            "deploy.replica_ready",
+            json!({ "replica": 0, "port": 30000, "ready": true }),
+        ));
+        assert_eq!(lines, ["[deploy.replica_ready]"]);
+    }
+
+    #[test]
+    fn a_rollback_reports_its_own_outcome_not_the_deploy_it_waited_for() {
+        let mut follower = DeployFollower::rollback();
+        let done = event("deploy.complete", json!({ "deploy_id": "a" }));
+        assert_eq!(follower.read(&done), (Vec::new(), Progress::Running));
+        assert_eq!(
+            DeployFollower::deploy().read(&done),
+            (Vec::new(), Progress::Running)
+        );
+
+        let started = event("deploy.rollback.started", json!({ "image": "deku/a:1" }));
+        assert_eq!(follower.read(&started).1, Progress::Running);
+        let failed = event("deploy.failed", json!({ "error": "health checks failed" }));
+        assert_eq!(follower.read(&failed).1, Progress::Failed);
+    }
+
+    #[test]
+    fn a_rollback_the_daemon_rejects_ends_as_failed() {
+        let rejected = event("deploy.rollback.rejected", json!({ "error": "no release" }));
+        assert_eq!(
+            DeployFollower::rollback().read(&rejected),
+            (
+                vec!["[deploy.rollback.rejected] no release".to_string()],
+                Progress::Failed
+            )
+        );
     }
 }

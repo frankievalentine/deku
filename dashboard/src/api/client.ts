@@ -316,12 +316,16 @@ function plain(text: string): string {
   return text.replace(ANSI, '');
 }
 
+function toLogSource(source: string): LogLine['source'] {
+  return source === 'build' || source === 'release' || source === 'cron' ? source : 'runtime';
+}
+
 function toLogLine(app: string, raw: api.LogLine): LogLine {
   return {
     id: raw.id,
     app,
     deployment_id: raw.deployment_id,
-    source: raw.source === 'build' || raw.source === 'release' ? raw.source : 'runtime',
+    source: toLogSource(raw.source),
     stream: raw.stream === 'stderr' ? 'stderr' : 'stdout',
     process: raw.process ?? null,
     level:
@@ -403,6 +407,9 @@ function setLive(next: boolean): void {
 /** The log sources a deploy's own output is made of: its build, then its release command. */
 const DEPLOY_OUTPUT = 'build,release';
 
+/** What an app writes outside its deploys: its processes and its scheduled jobs. */
+const APP_OUTPUT = 'runtime,cron';
+
 /** The screen shown last decides whose log lines the stream carries. */
 function streamPath(logs: LogSubscription | undefined): string {
   if (!logs) return '/api/events/stream';
@@ -411,7 +418,7 @@ function streamPath(logs: LogSubscription | undefined): string {
     params.set('deployment', logs.deployment);
     params.set('source', DEPLOY_OUTPUT);
   } else {
-    params.set('source', 'runtime');
+    params.set('source', APP_OUTPUT);
   }
   return `/api/events/stream?${params}`;
 }
@@ -685,7 +692,7 @@ export const client = {
   },
 
   async recentLogs(name: string): Promise<LogLine[]> {
-    const lines = await api.fetchLogs(name, 400, { source: 'runtime' });
+    const lines = await api.fetchLogs(name, 400, { source: APP_OUTPUT });
     return lines.map((line) => toLogLine(name, line));
   },
 

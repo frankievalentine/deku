@@ -32,6 +32,8 @@ pub const SOURCE_BUILD: &str = "build";
 pub const SOURCE_RELEASE: &str = "release";
 /// Runtime container output.
 pub const SOURCE_RUNTIME: &str = "runtime";
+/// Output of the app's scheduled jobs.
+pub const SOURCE_CRON: &str = "cron";
 
 /// Default number of lines kept per app.
 pub const DEFAULT_RETAIN_LINES: i64 = 20_000;

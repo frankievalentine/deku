@@ -27,6 +27,7 @@ export default defineConfig({
             { label: 'Installation', link: '/installation/' },
             { label: 'Get Started', link: '/get-started/' },
             { label: 'Dashboard Overview', link: '/dashboard-overview/' },
+            { label: 'Compared with others', link: '/comparison/' },
           ],
         },
         {
@@ -56,6 +57,7 @@ export default defineConfig({
             { label: 'Deploy tokens', link: '/deploy-tokens/' },
             { label: 'Lifecycle hooks', link: '/hooks/' },
             { label: 'Runtime access', link: '/runtime-access/' },
+            { label: 'Scheduled jobs', link: '/scheduled-jobs/' },
             { label: 'Resource limits', link: '/resource-limits/' },
             { label: 'Backups', link: '/backups/' },
             { label: 'Diagnostics', link: '/diagnostics/' },

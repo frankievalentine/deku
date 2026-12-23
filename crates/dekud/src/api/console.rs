@@ -137,11 +137,16 @@ pub async fn run(
     tokio::spawn(async move {
         let result = console::run_once(
             &docker,
-            &container_name,
-            &image,
-            &env,
-            &volumes,
-            &command,
+            console::OneOff {
+                name: &container_name,
+                image: &image,
+                env: &env,
+                volumes: &volumes,
+                command: &command,
+                labels: Default::default(),
+                memory: None,
+                cpu_quota: None,
+            },
             |stream, chunk| emit(&output_tx, stream, chunk),
         )
         .await;

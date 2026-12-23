@@ -57,6 +57,21 @@ backups cannot be read.
 
 See [Backups](/backups/).
 
+## Disk space
+
+Deku keeps the image of every deploy so you can roll back to it, and does not remove old ones. Each
+deploy uses more disk, so check now and then how much Docker holds:
+
+```bash
+docker system df
+docker images 'deku/*'
+```
+
+Remove an image you no longer need with `docker rmi <image>`. Docker refuses while a container still
+uses it. Once an image is gone, you cannot roll back to that deploy. Do not run
+`docker image prune -a`: it removes every image no container uses, including the ones a rollback
+needs.
+
 ## Watching the host
 
 - `deku doctor` exits non-zero when a check fails; run it from your monitoring.

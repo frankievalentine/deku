@@ -13,11 +13,11 @@ Every line is tagged with:
 
 | Field | Meaning |
 | --- | --- |
-| `source` | `build` (image build and rollout output), `release` (the release command's output), or `runtime` (container stdout/stderr) |
+| `source` | `build` (image build and rollout output), `release` (the release command's output), `runtime` (container stdout/stderr), or `cron` (output of [scheduled jobs](/scheduled-jobs/)) |
 | `stream` | `stdout` or `stderr` |
 | `level` | Best-effort level inferred from the line: `INFO`, `WARNING`, `ERROR`, `DEBUG`, `CRITICAL` |
-| `deployment` | The deployment that produced the line |
-| `environment` | The environment that deployment belongs to |
+| `deployment` | The deployment that produced the line. Not set for scheduled jobs |
+| `environment` | The environment that deployment belongs to. Not set for scheduled jobs |
 
 Level is inferred from the text (a `[ERROR]` tag, an `ERROR:` prefix, `level=error`, and so on),
 because build and app output is plain text with no structured level. It is only used for filtering
@@ -37,6 +37,7 @@ Filtering:
 ```bash
 deku logs <app> --source build       # only build output
 deku logs <app> --source release --deployment <id>   # a deploy's release command, such as a migration
+deku logs <app> --source cron        # only scheduled jobs
 deku logs <app> --stream stderr      # only stderr
 deku logs <app> --level ERROR        # only lines that look like errors
 deku logs <app> --deployment <id>    # one deployment, including retired ones

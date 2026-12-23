@@ -1,0 +1,3 @@
+release: bun src/release.ts
+web: bun src/web.ts
+worker: bun src/worker.ts
