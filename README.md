@@ -1,3 +1,5 @@
+<img src=".github/assets/banner.png" alt="Deku: ship to your own server." width="1280">
+
 # Deku
 
 <p><sub>Linux amd64 release artifacts: <code>deku</code> 11.4 MB, <code>dekud</code> 20.5 MB, dashboard bundle 1.3 MB</sub></p>
