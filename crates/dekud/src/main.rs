@@ -63,6 +63,10 @@ async fn main() -> Result<()> {
         }
     }
 
+    if let Err(error) = proxy::writer::repair_htpasswd_access(&cfg.angie_conf_dir) {
+        warn!("could not give Angie access to the app password files: {error:#}");
+    }
+
     let pool = db::connect(&cfg).await?;
     db::migrate(&pool).await?;
 
